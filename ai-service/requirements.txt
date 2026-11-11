@@ -1,0 +1,15 @@
+# TrustFind AI service dependencies.
+#
+# Lower bounds rather than exact pins: the original exact pins (numpy 2.1.3,
+# pillow 11.0.0, fastapi 0.115.5) have no binary wheels for Python 3.13+, so
+# `pip install -r requirements.txt` failed on newer interpreters and had to
+# compile from source. These ranges install cleanly on Python 3.11 - 3.14.
+
+fastapi>=0.115
+uvicorn>=0.32
+numpy>=2.1
+pillow>=11
+python-dotenv>=1.0
+pydantic>=2.10
+pytest>=8.3
+httpx>=0.27

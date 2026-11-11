@@ -1,0 +1,25 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: trustfind-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: trustfind_root
+      MYSQL_DATABASE: trustfind
+      MYSQL_USER: trustfind
+      MYSQL_PASSWORD: trustfind
+    ports:
+      - "3306:3306"
+    volumes:
+      - trustfind_mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/2-seed.sql:ro
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-ptrustfind_root"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  trustfind_mysql_data:
