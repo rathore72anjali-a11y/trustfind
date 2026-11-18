@@ -46,11 +46,19 @@ function resolveJwtSecret() {
 
 const jwtSecret = resolveJwtSecret();
 
+// Hosted deployments serve the app from a different origin than the API, and a
+// comma-separated list lets localhost and the deployed frontend both work.
+const frontendOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 const config = {
   env,
   isProd,
   port: num('PORT', 5000),
-  frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
+  frontendUrl: frontendOrigins[0],
+  frontendOrigins,
   jwtSecret,
   // Derived secret for signing short-lived file access tokens. Kept separate
   // from the JWT secret so the two cannot be used interchangeably.
@@ -62,7 +70,8 @@ const config = {
     port: num('DB_PORT', 3306),
     user: process.env.DB_USER || 'trustfind',
     password: process.env.DB_PASSWORD || 'trustfind',
-    database: process.env.DB_NAME || 'trustfind'
+    database: process.env.DB_NAME || 'trustfind',
+    ssl: /^(1|true|yes)$/i.test(process.env.DB_SSL || '')
   },
   storageDriver: process.env.STORAGE_DRIVER || 'local',
   localStorageDir: path.resolve(process.env.LOCAL_STORAGE_DIR || path.join(__dirname, '..', 'local-storage')),
@@ -82,7 +91,7 @@ const config = {
     pass: process.env.SMTP_PASS || '',
     from: process.env.SMTP_FROM || 'TrustFind <noreply@localhost>'
   },
-  appPublicUrl: process.env.APP_PUBLIC_URL || process.env.FRONTEND_URL || 'http://localhost:5173',
+  appPublicUrl: process.env.APP_PUBLIC_URL || frontendOrigins[0],
   aiServiceUrl: process.env.AI_SERVICE_URL || 'http://127.0.0.1:8001',
   matchWeights: {
     image: num('MATCH_IMAGE_WEIGHT', 0.4),

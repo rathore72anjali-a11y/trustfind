@@ -16,7 +16,7 @@ app.use(
 );
 app.use(
   cors({
-    origin: config.frontendUrl,
+    origin: config.frontendOrigins,
     credentials: true
   })
 );
