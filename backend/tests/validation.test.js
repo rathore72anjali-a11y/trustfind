@@ -12,6 +12,23 @@ test('rejects short passwords', () => {
   assert.throws(() => validatePassword('short'), /at least 8/);
 });
 
+test('rejects common passwords even when long enough', () => {
+  assert.throws(() => validatePassword('password123'), /too common/);
+  assert.throws(() => validatePassword('letmein123'), /too common/);
+});
+
+test('requires a letter and a number', () => {
+  assert.throws(() => validatePassword('abcdefghij'), /letter and one number/);
+});
+
+test('rejects a reused single character', () => {
+  assert.throws(() => validatePassword('aaaaaaaa'), /repeat/);
+});
+
+test('accepts a strong password', () => {
+  assert.doesNotThrow(() => validatePassword('Str0ngPass!23'));
+});
+
 test('sanitizes report payloads', () => {
   const payload = sanitizeReportPayload({
     title: 'Black wallet',

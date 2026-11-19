@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell,
+  Bookmark,
+  BookmarkCheck,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -12,12 +14,15 @@ import {
   MessageSquare,
   PackageSearch,
   QrCode,
+  Search,
   Settings,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import { useToast } from '../components/Toast';
 import ItemCard from '../components/ItemCard';
 import {
   Badge,
@@ -66,9 +71,12 @@ function ListSkeleton() {
 
 export default function Dashboard() {
   const { user, otpVerifiedRecently } = useAuth();
+  const { push } = useToast();
   const [items, setItems] = useState([]);
   const [claims, setClaims] = useState([]);
   const [community, setCommunity] = useState([]);
+  const [watchlist, setWatchlist] = useState([]);
+  const [savedSearches, setSavedSearches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -80,13 +88,17 @@ export default function Dashboard() {
     Promise.all([
       api('/reports?mine=1'),
       api('/claims/mine'),
-      api('/reports?limit=4&sort=newest').catch(() => ({ items: [] }))
+      api('/reports?limit=4&sort=newest').catch(() => ({ items: [] })),
+      api('/watchlist').catch(() => ({ items: [] })),
+      api('/saved-searches').catch(() => ({ items: [] }))
     ])
-      .then(([reportsData, claimsData, communityData]) => {
+      .then(([reportsData, claimsData, communityData, watchData, savedData]) => {
         if (!active) return;
         setItems(reportsData.items || []);
         setClaims(claimsData.claims || []);
         setCommunity(communityData.items || []);
+        setWatchlist(watchData.items || []);
+        setSavedSearches(savedData.items || []);
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -308,6 +320,94 @@ export default function Dashboard() {
             </div>
 
             <div className="stack">
+              <section className="section-panel" aria-labelledby="dash-watch-heading">
+                <div className="panel-head">
+                  <h2 id="dash-watch-heading">Watchlist</h2>
+                  {watchlist.length > 0 && <Badge tone="neutral">{watchlist.length} items</Badge>}
+                </div>
+                <p className="help mb-16">
+                  You will be notified when someone files a new report in a category you watch.
+                </p>
+                {loading ? (
+                  <ListSkeleton />
+                ) : watchlist.length === 0 ? (
+                  <EmptyState
+                    icon={Bookmark}
+                    title="Nothing watched yet"
+                    description="Open any report and choose Watch to follow its category."
+                    action={
+                      <Link className="btn ghost" to="/browse">
+                        Browse reports
+                      </Link>
+                    }
+                  />
+                ) : (
+                  <div>
+                    {watchlist.map((entry) => (
+                      <Link key={entry.public_id} to={`/items/${entry.public_id}`} className="list-row">
+                        <span className="list-thumb" aria-hidden="true">
+                          <BookmarkCheck size={18} />
+                        </span>
+                        <span className="list-copy">
+                          <strong>{entry.title}</strong>
+                          <span>
+                            {entry.report_type === 'lost' ? 'Lost' : 'Found'} ·{' '}
+                            {categoryLabel(entry.category)}
+                          </span>
+                        </span>
+                        <StatusBadge status={entry.status} />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="section-panel" aria-labelledby="dash-saved-heading">
+                <div className="panel-head">
+                  <h2 id="dash-saved-heading">Saved searches</h2>
+                  {savedSearches.length > 0 && <Badge tone="neutral">{savedSearches.length}</Badge>}
+                </div>
+                {loading ? (
+                  <ListSkeleton />
+                ) : savedSearches.length === 0 ? (
+                  <p className="help">
+                    Save a filter combination from Browse to reopen it in one click.
+                  </p>
+                ) : (
+                  <div>
+                    {savedSearches.map((entry) => (
+                      <div key={entry.id} className="list-row">
+                        <span className="list-thumb" aria-hidden="true">
+                          <Search size={18} />
+                        </span>
+                        <Link className="list-copy" to={`/browse${entry.query_string}`}>
+                          <strong>{entry.name}</strong>
+                          <span>Open saved filter</span>
+                        </Link>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Delete saved search ${entry.name}`}
+                          onClick={async () => {
+                            try {
+                              await api(`/saved-searches/${entry.id}`, { method: 'DELETE' });
+                              setSavedSearches((current) =>
+                                current.filter((item) => item.id !== entry.id)
+                              );
+                              push('Saved search removed.', 'info');
+                            } catch (err) {
+                              push(err.message, 'error');
+                            }
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
               <section className="section-panel" aria-labelledby="dash-quick-heading">
                 <div className="panel-head">
                   <h2 id="dash-quick-heading">Quick actions</h2>

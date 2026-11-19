@@ -107,7 +107,16 @@ const config = {
   // reset-token enumeration. Counted per IP.
   authRateLimitWindowMs: num('AUTH_RATE_LIMIT_WINDOW_MS', 15 * 60 * 1000),
   authRateLimitMax: num('AUTH_RATE_LIMIT_MAX', 20),
-  otpTtlMinutes: num('OTP_TTL_MINUTES', 10)
+  otpTtlMinutes: num('OTP_TTL_MINUTES', 10),
+  // Password guessing is capped per account as well as per IP: after
+  // lockoutMaxAttempts wrong passwords the account refuses sign-in for
+  // lockoutMinutes even from a fresh address.
+  lockoutMaxAttempts: num('LOCKOUT_MAX_ATTEMPTS', 5),
+  lockoutMinutes: num('LOCKOUT_MINUTES', 15),
+  // How long a password-verified 2FA challenge may be exchanged for a session.
+  twoFactorChallengeMinutes: num('TWO_FACTOR_CHALLENGE_MINUTES', 10),
+  // New sign-ins from an address the account has not used before send an alert.
+  loginAlerts: !/^(0|false|no)$/i.test(process.env.LOGIN_ALERTS || 'true')
 };
 
 config.ibmConfigured = Boolean(

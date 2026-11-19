@@ -12,7 +12,12 @@ const router = express.Router();
 router.get('/', requireAuth, async (req, res, next) => {
   try {
     const rows = await query(
-      'SELECT public_id, item_name, item_notes, token_hint, is_active, created_at FROM qr_registrations WHERE owner_id = ? ORDER BY id DESC',
+      `SELECT q.public_id, q.item_name, q.item_notes, q.token_hint, q.is_active, q.created_at,
+              (SELECT COUNT(*) FROM qr_scans s WHERE s.qr_id = q.id) AS scan_count,
+              (SELECT MAX(s.scanned_at) FROM qr_scans s WHERE s.qr_id = q.id) AS last_scanned_at
+       FROM qr_registrations q
+       WHERE q.owner_id = ?
+       ORDER BY q.id DESC`,
       [req.user.id]
     );
     res.json({ items: rows });

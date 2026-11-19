@@ -57,7 +57,7 @@ router.post('/', requireAuth, upload.array('evidence', 5), async (req, res, next
       ]
     );
     for (const file of files) {
-      const key = storage.objectKey(`claims/${publicId}`, file.originalname);
+      const key = storage.objectKey(`claims/${publicId}`, file.originalname, file.mimetype);
       await storage.putObject(key, file.buffer, file.mimetype);
       await query(
         `INSERT INTO claim_evidence (claim_id, storage_key, original_name, mime_type, byte_size)

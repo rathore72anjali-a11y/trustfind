@@ -7,6 +7,7 @@ import {
   ChevronDown,
   CircleHelp,
   Handshake,
+  Languages,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -24,33 +25,34 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import { useI18n } from '../i18n';
 import { useToast } from './Toast';
 import Logo from './Logo';
 import { Avatar } from './ui';
 
 const PUBLIC_LINKS = [
-  { to: '/browse', label: 'Browse', icon: Search },
-  { to: '/lost', label: 'Lost', icon: PackageSearch },
-  { to: '/found', label: 'Found', icon: Handshake },
-  { to: '/map', label: 'Map', icon: MapPin }
+  { to: '/browse', label: 'nav.browse', icon: Search },
+  { to: '/lost', label: 'nav.lost', icon: PackageSearch },
+  { to: '/found', label: 'nav.found', icon: Handshake },
+  { to: '/map', label: 'nav.map', icon: MapPin }
 ];
 
 const MEMBER_LINKS = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/browse', label: 'Browse', icon: Search },
-  { to: '/lost', label: 'Lost', icon: PackageSearch },
-  { to: '/found', label: 'Found', icon: Handshake },
-  { to: '/matches', label: 'Matches', icon: Sparkles },
-  { to: '/messages', label: 'Messages', icon: MessageSquare }
+  { to: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
+  { to: '/browse', label: 'nav.browse', icon: Search },
+  { to: '/lost', label: 'nav.lost', icon: PackageSearch },
+  { to: '/found', label: 'nav.found', icon: Handshake },
+  { to: '/matches', label: 'nav.matches', icon: Sparkles },
+  { to: '/messages', label: 'nav.messages', icon: MessageSquare }
 ];
 
 const PROFILE_LINKS = [
-  { to: '/notifications', label: 'Notifications', icon: Bell },
-  { to: '/qr', label: 'QR registry', icon: QrCode },
-  { to: '/organizations', label: 'Organizations', icon: Building2 },
-  { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { to: '/settings', label: 'Account settings', icon: SettingsIcon },
-  { to: '/help', label: 'Help & contact', icon: CircleHelp }
+  { to: '/notifications', label: 'nav.notifications', icon: Bell },
+  { to: '/qr', label: 'nav.qr', icon: QrCode },
+  { to: '/organizations', label: 'nav.organizations', icon: Building2 },
+  { to: '/analytics', label: 'nav.analytics', icon: BarChart3 },
+  { to: '/settings', label: 'nav.settings', icon: SettingsIcon },
+  { to: '/help', label: 'nav.help', icon: CircleHelp }
 ];
 
 function navClass(isActive) {
@@ -59,6 +61,7 @@ function navClass(isActive) {
 
 export default function Layout() {
   const { user, logout } = useAuth();
+  const { t, lang, changeLanguage } = useI18n();
   const { push } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -161,7 +164,7 @@ export default function Layout() {
     setLoggingOut(true);
     try {
       await logout();
-      push('You have been signed out.', 'info');
+      push(t('nav.signedOut'), 'info');
       navigate('/');
     } finally {
       setLoggingOut(false);
@@ -176,14 +179,14 @@ export default function Layout() {
         <>
           {PUBLIC_LINKS.map(({ to, label }) => (
             <NavLink key={to} to={to} className={({ isActive }) => navClass(isActive)}>
-              {label}
+              {t(label)}
             </NavLink>
           ))}
           <Link to="/#how-it-works" className={navClass(onHowItWorks)}>
-            How it works
+            {t('nav.howItWorks')}
           </Link>
           <NavLink to="/help" className={({ isActive }) => navClass(isActive)}>
-            Help
+            {t('nav.help')}
           </NavLink>
         </>
       );
@@ -192,12 +195,12 @@ export default function Layout() {
       <>
         {MEMBER_LINKS.map(({ to, label }) => (
           <NavLink key={to} to={to} className={({ isActive }) => navClass(isActive)}>
-            {label}
+            {t(label)}
           </NavLink>
         ))}
         {isPrivileged && (
           <NavLink to="/admin" className={({ isActive }) => navClass(isActive)}>
-            Admin
+            {t('nav.admin')}
           </NavLink>
         )}
       </>
@@ -216,12 +219,12 @@ export default function Layout() {
               onClick={() => setMobileOpen(false)}
             >
               <Icon size={17} aria-hidden="true" />
-              {label}
+              {t(label)}
             </NavLink>
           ))}
           <Link to="/#how-it-works" className={navClass(onHowItWorks)} onClick={() => setMobileOpen(false)}>
             <CircleHelp size={17} aria-hidden="true" />
-            How it works
+            {t('nav.howItWorks')}
           </Link>
           <NavLink
             to="/help"
@@ -229,7 +232,7 @@ export default function Layout() {
             onClick={() => setMobileOpen(false)}
           >
             <CircleHelp size={17} aria-hidden="true" />
-            Help & contact
+            {t('nav.help')}
           </NavLink>
         </div>
       );
@@ -245,7 +248,7 @@ export default function Layout() {
               onClick={() => setMobileOpen(false)}
             >
               <Icon size={17} aria-hidden="true" />
-              {label}
+              {t(label)}
             </NavLink>
           ))}
         </div>
@@ -258,7 +261,7 @@ export default function Layout() {
               onClick={() => setMobileOpen(false)}
             >
               <Icon size={17} aria-hidden="true" />
-              {label}
+              {t(label)}
               {to === '/notifications' && unread > 0 && (
                 <span className="menu-badge">{unread > 9 ? '9+' : unread}</span>
               )}
@@ -271,7 +274,7 @@ export default function Layout() {
               onClick={() => setMobileOpen(false)}
             >
               <ShieldCheck size={17} aria-hidden="true" />
-              Admin dashboard
+              {t('nav.adminDashboard')}
             </NavLink>
           )}
         </div>
@@ -282,7 +285,7 @@ export default function Layout() {
   return (
     <>
       <a className="skip-link" href="#main">
-        Skip to content
+        {t('nav.skip')}
       </a>
       <header className="site-header">
         <div className="header-inner">
@@ -293,10 +296,20 @@ export default function Layout() {
           <div className="nav-actions">
             <button
               type="button"
+              className="icon-btn lang-btn"
+              onClick={() => changeLanguage(lang === 'en' ? 'hi' : 'en')}
+              aria-label={t('nav.language')}
+              title={t('nav.language')}
+            >
+              <Languages size={16} />
+              <span className="lang-code">{lang === 'en' ? 'हिं' : 'EN'}</span>
+            </button>
+            <button
+              type="button"
               className="icon-btn theme-btn"
               onClick={() => setTheme(nextTheme)}
-              aria-label={`Switch to ${nextTheme} mode`}
-              title={`Switch to ${nextTheme} mode`}
+              aria-label={t('nav.switchTheme', { mode: nextTheme })}
+              title={t('nav.switchTheme', { mode: nextTheme })}
             >
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
@@ -339,28 +352,28 @@ export default function Layout() {
                     </div>
                     <Link className="menu-item" role="menuitem" to="/dashboard">
                       <LayoutDashboard size={16} aria-hidden="true" />
-                      Dashboard
+                      {t('nav.dashboard')}
                     </Link>
                     <Link className="menu-item" role="menuitem" to="/notifications">
                       <Bell size={16} aria-hidden="true" />
-                      Notifications
+                      {t('nav.notifications')}
                       {unread > 0 && <span className="menu-badge">{unread}</span>}
                     </Link>
                     <Link className="menu-item" role="menuitem" to="/settings">
                       <SettingsIcon size={16} aria-hidden="true" />
-                      Account settings
+                      {t('nav.settings')}
                     </Link>
                     <div className="menu-divider" role="separator" />
                     {PROFILE_LINKS.slice(1, 4).map(({ to, label, icon: Icon }) => (
                       <Link className="menu-item" role="menuitem" to={to} key={to}>
                         <Icon size={16} aria-hidden="true" />
-                        {label}
+                        {t(label)}
                       </Link>
                     ))}
                     {isPrivileged && (
                       <Link className="menu-item" role="menuitem" to="/admin">
                         <ShieldCheck size={16} aria-hidden="true" />
-                        Admin dashboard
+                        {t('nav.adminDashboard')}
                       </Link>
                     )}
                     <div className="menu-divider" role="separator" />
@@ -372,7 +385,7 @@ export default function Layout() {
                       disabled={loggingOut}
                     >
                       <LogOut size={16} aria-hidden="true" />
-                      {loggingOut ? 'Signing out…' : 'Log out'}
+                      {loggingOut ? t('nav.signingOut') : t('nav.logout')}
                     </button>
                   </div>
                 )}
@@ -380,10 +393,10 @@ export default function Layout() {
             ) : (
               <div className="header-cta">
                 <Link className="btn ghost sm" to="/login">
-                  Sign in
+                  {t('nav.signIn')}
                 </Link>
                 <Link className="btn sm" to="/register">
-                  Create account
+                  {t('nav.createAccount')}
                 </Link>
               </div>
             )}
@@ -394,6 +407,7 @@ export default function Layout() {
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav"
               aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+              title={mobileOpen ? 'Close menu' : 'Open menu'}
               onClick={() => setMobileOpen((open) => !open)}
             >
               {mobileOpen ? <X size={20} /> : <Menu size={20} />}
@@ -423,26 +437,35 @@ export default function Layout() {
                 disabled={loggingOut}
               >
                 <LogOut size={16} aria-hidden="true" />
-                {loggingOut ? 'Signing out…' : 'Log out'}
+                {loggingOut ? t('nav.signingOut') : t('nav.logout')}
               </button>
             ) : (
               <>
                 <Link className="btn secondary block" to="/login" onClick={() => setMobileOpen(false)}>
-                  Sign in
+                  {t('nav.signIn')}
                 </Link>
                 <Link className="btn block" to="/register" onClick={() => setMobileOpen(false)}>
-                  Create account
+                  {t('nav.createAccount')}
                 </Link>
               </>
             )}
             <button
               type="button"
               className="btn ghost block"
+              onClick={() => changeLanguage(lang === 'en' ? 'hi' : 'en')}
+              aria-label={t('nav.language')}
+            >
+              <Languages size={16} aria-hidden="true" />
+              {lang === 'en' ? 'हिंदी' : 'English'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost block"
               onClick={() => setTheme(nextTheme)}
-              aria-label={`Switch to ${nextTheme} mode`}
+              aria-label={t('nav.switchTheme', { mode: nextTheme })}
             >
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-              {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              {theme === 'dark' ? t('nav.lightMode') : t('nav.darkMode')}
             </button>
           </div>
         </nav>
@@ -457,46 +480,43 @@ export default function Layout() {
           <div className="footer-grid">
             <div className="footer-brand">
               <Logo light />
-              <p>
-                A privacy-first lost and found platform. Report an item, review AI similarity
-                signals, verify a claim, and record the handover safely.
-              </p>
+              <p>{t('foot.tagline')}</p>
               <span className="footer-badge">
                 <ShieldCheck size={13} aria-hidden="true" />
-                Private by default
+                {t('foot.private')}
               </span>
             </div>
             <div className="footer-col">
-              <h2>Explore</h2>
-              <Link to="/browse">Browse items</Link>
-              <Link to="/lost">Lost items</Link>
-              <Link to="/found">Found items</Link>
-              <Link to="/map">Lost &amp; found map</Link>
-              <Link to="/#how-it-works">How it works</Link>
-              <Link to="/help">Help centre</Link>
+              <h2>{t('foot.explore')}</h2>
+              <Link to="/browse">{t('foot.browse')}</Link>
+              <Link to="/lost">{t('foot.lost')}</Link>
+              <Link to="/found">{t('foot.found')}</Link>
+              <Link to="/map">{t('foot.map')}</Link>
+              <Link to="/#how-it-works">{t('foot.how')}</Link>
+              <Link to="/help">{t('foot.help')}</Link>
             </div>
             <div className="footer-col">
-              <h2>Trust &amp; safety</h2>
-              <Link to="/#how-matching-works">How matching works</Link>
-              <Link to="/privacy">Privacy policy</Link>
-              <Link to="/privacy#terms">Terms of use</Link>
-              <Link to="/help#contact">Contact &amp; support</Link>
+              <h2>{t('foot.trust')}</h2>
+              <Link to="/#how-matching-works">{t('foot.matching')}</Link>
+              <Link to="/privacy">{t('foot.privacy')}</Link>
+              <Link to="/privacy#terms">{t('foot.terms')}</Link>
+              <Link to="/help#contact">{t('foot.contact')}</Link>
             </div>
             <div className="footer-col">
-              <h2>Account</h2>
+              <h2>{t('foot.account')}</h2>
               {user ? (
                 <>
-                  <Link to="/dashboard">Dashboard</Link>
-                  <Link to="/report/lost">Report lost item</Link>
-                  <Link to="/report/found">Report found item</Link>
-                  <Link to="/settings">Privacy &amp; settings</Link>
+                  <Link to="/dashboard">{t('foot.dashboard')}</Link>
+                  <Link to="/report/lost">{t('foot.reportLost')}</Link>
+                  <Link to="/report/found">{t('foot.reportFound')}</Link>
+                  <Link to="/settings">{t('foot.settings')}</Link>
                 </>
               ) : (
                 <>
-                  <Link to="/login">Sign in</Link>
-                  <Link to="/register">Create account</Link>
-                  <Link to="/report/lost">Report lost item</Link>
-                  <Link to="/report/found">Report found item</Link>
+                  <Link to="/login">{t('foot.signIn')}</Link>
+                  <Link to="/register">{t('foot.register')}</Link>
+                  <Link to="/report/lost">{t('foot.reportLost')}</Link>
+                  <Link to="/report/found">{t('foot.reportFound')}</Link>
                 </>
               )}
             </div>
@@ -504,19 +524,18 @@ export default function Layout() {
           <div className="footer-bottom">
             <div>
               <p>
-                © {new Date().getFullYear()} TrustFind. Approximate locations only. AI similarity is
-                not proof of ownership and every claim is reviewed by a person.
+                © {new Date().getFullYear()} TrustFind. {t('foot.rights')}
               </p>
               <span className="footer-note">
                 <CircleHelp size={13} aria-hidden="true" />
-                Project information and limitations are documented in the help centre.
+                {t('foot.docs')}
               </span>
             </div>
             <div className="footer-bottom-links">
-              <Link to="/help#about">About</Link>
-              <Link to="/help#contact">Contact</Link>
-              <Link to="/privacy">Privacy Policy</Link>
-              <Link to="/privacy#terms">Terms</Link>
+              <Link to="/help#about">{t('foot.account')}</Link>
+              <Link to="/help#contact">{t('foot.contact')}</Link>
+              <Link to="/privacy">{t('foot.privacy')}</Link>
+              <Link to="/privacy#terms">{t('foot.terms')}</Link>
             </div>
           </div>
         </div>

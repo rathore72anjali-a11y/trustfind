@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Building2,
   CalendarDays,
@@ -8,6 +8,7 @@ import {
   Lock,
   MapPin,
   PackageSearch,
+  QrCode,
   Sparkles,
   X
 } from 'lucide-react';
@@ -64,6 +65,22 @@ function emptyValues() {
   };
 }
 
+function guessCategory(title) {
+  const text = String(title || '').toLowerCase();
+  if (/\b(wallet|purse)\b/.test(text)) return 'wallet';
+  if (/\b(phone|iphone|laptop|tablet|earbud|headphone|camera|charger|powerbank)\b/.test(text)) {
+    return 'electronics';
+  }
+  if (/\b(key|keys)\b/.test(text)) return 'keys';
+  if (/\b(bag|backpack|rucksack|handbag)\b/.test(text)) return 'bag';
+  if (/\b(passport|licence|license|id card|aadhaar)\b/.test(text)) return 'id-card';
+  if (/\b(dog|cat|pet)\b/.test(text)) return 'pet';
+  if (/\b(watch|ring|necklace|bracelet)\b/.test(text)) return 'jewelry';
+  if (/\b(shirt|jacket|hoodie|coat|scarf)\b/.test(text)) return 'clothing';
+  if (/\b(book|notebook|document|file)\b/.test(text)) return 'documents';
+  return 'other';
+}
+
 function validate(values) {
   const errors = {};
   if (values.title.trim().length < 4) {
@@ -101,6 +118,7 @@ function validate(values) {
 export default function ReportForm({ type }) {
   const isLost = type === 'lost';
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { push } = useToast();
   const [values, setValues] = useState(emptyValues);
   const [orgs, setOrgs] = useState([]);
@@ -111,12 +129,24 @@ export default function ReportForm({ type }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [prefilled, setPrefilled] = useState(false);
+  const [fromQr, setFromQr] = useState(false);
   const previewUrls = useRef(new Set());
 
   useEffect(() => {
     api('/organizations')
       .then((data) => setOrgs(data.organizations || []))
       .catch((err) => setOrgError(err.message));
+
+    const qrTitle = (searchParams.get('title') || '').trim().slice(0, 160);
+    if (!isLost && searchParams.get('qr') === '1' && qrTitle.length >= 4) {
+      setValues((current) => ({
+        ...current,
+        title: qrTitle,
+        category: guessCategory(qrTitle),
+        description: `This item was found with a TrustFind QR label reading "${qrTitle}". I found it at `
+      }));
+      setFromQr(true);
+    }
 
     const raw = sessionStorage.getItem('tf_draft');
     if (!raw) return;
@@ -139,7 +169,7 @@ export default function ReportForm({ type }) {
     } catch {
       // An unreadable draft is ignored; the form starts blank.
     }
-  }, []);
+  }, [isLost, searchParams]);
 
   useEffect(
     () => () => {
@@ -241,6 +271,16 @@ export default function ReportForm({ type }) {
             : 'Record an item you found without exposing private details. The owner will need to prove ownership through a moderated claim.'
         }
       />
+
+      {fromQr && (
+        <div className="add-note mb-16">
+          <QrCode size={16} aria-hidden="true" />
+          <span>
+            Prefilled from a scanned QR label. Add the place and date you found the item, check
+            the category, then publish. The label&apos;s private owner notes stay hidden.
+          </span>
+        </div>
+      )}
 
       {prefilled && (
         <div className="add-note mb-16">

@@ -285,6 +285,12 @@ export function QrRegistry() {
                         <span>
                           Hint {item.token_hint}… · added {formatDate(item.created_at)}
                         </span>
+                        <span>
+                          {Number(item.scan_count || 0) === 0
+                            ? 'Not scanned yet'
+                            : `Scanned ${item.scan_count} time${Number(item.scan_count) === 1 ? '' : 's'}`}
+                          {item.last_scanned_at ? ` · last ${formatDate(item.last_scanned_at)}` : ''}
+                        </span>
                         {item.item_notes && <span>Private hint saved</span>}
                       </div>
                     </div>
@@ -405,12 +411,21 @@ export function QrScan() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [step, setStep] = useState(1);
 
   useEffect(() => {
     api(`/qr/scan/${token}`)
       .then(setData)
       .catch((err) => setError(err.message));
   }, [token]);
+
+  const itemName = data?.itemName || 'Registered belonging';
+  const reportHref = `/report/found?title=${encodeURIComponent(itemName)}&qr=1`;
+  const steps = [
+    { title: 'Confirm the item', copy: 'Check the label matches what you found.' },
+    { title: 'File a found report', copy: 'Describe where and when you found it.' },
+    { title: 'Owner is notified', copy: 'The owner claims it and confirms the handover.' }
+  ];
 
   return (
     <div className="scan-shell">
@@ -444,37 +459,104 @@ export function QrScan() {
         </div>
       ) : (
         <div className="scan-card">
-          <span className="scan-icon" aria-hidden="true">
-            <QrCode size={27} />
-          </span>
-          <h1>Found this item?</h1>
-          <p>
-            This QR label belongs to a TrustFind-registered belonging. The owner&apos;s identity and
-            private notes are deliberately hidden from this page.
-          </p>
-          <div className="scan-item">
-            <span>Registered item</span>
-            <strong>{data.itemName || 'Registered belonging'}</strong>
-          </div>
-          {data.message && <p>{data.message}</p>}
-          {data.foundReportHint?.title && (
-            <p className="scan-note">
-              A found report may already be listed as “{data.foundReportHint.title}”.{' '}
-              <Link to={`/browse?q=${encodeURIComponent(data.foundReportHint.title)}`}>
-                Search for it in Browse
-              </Link>
-              .
-            </p>
+          <ol className="scan-steps" aria-label="Return flow progress">
+            {steps.map((entry, index) => {
+              const number = index + 1;
+              const state = number < step ? 'done' : number === step ? 'active' : '';
+              return (
+                <li key={entry.title} className={state || undefined} aria-current={number === step ? 'step' : undefined}>
+                  <span className="scan-step-num" aria-hidden="true">
+                    {number < step ? <Check size={13} /> : number}
+                  </span>
+                  <span className="scan-step-copy">
+                    <strong>{entry.title}</strong>
+                    <span>{entry.copy}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+
+          {step === 1 ? (
+            <>
+              <span className="scan-icon" aria-hidden="true">
+                <QrCode size={27} />
+              </span>
+              <h1>Found this item?</h1>
+              <p>
+                This QR label belongs to a TrustFind-registered belonging. The owner&apos;s identity
+                and private notes are deliberately hidden from this page.
+              </p>
+              <div className="scan-item">
+                <span>Registered item</span>
+                <strong>{itemName}</strong>
+              </div>
+              {data.message && <p>{data.message}</p>}
+              {data.foundReportHint?.title && (
+                <p className="scan-note">
+                  A found report may already be listed as “{data.foundReportHint.title}”.{' '}
+                  <Link to={`/browse?q=${encodeURIComponent(data.foundReportHint.title)}`}>
+                    Search for it in Browse
+                  </Link>
+                  .
+                </p>
+              )}
+              <div className="scan-actions">
+                <button className="btn" type="button" onClick={() => setStep(2)}>
+                  <Check size={15} aria-hidden="true" />
+                  Yes, I found this item
+                </button>
+                <Link className="btn ghost" to="/browse?type=found">
+                  <Search size={15} aria-hidden="true" />
+                  Check existing found reports
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="scan-icon" aria-hidden="true">
+                <ArrowRight size={27} />
+              </span>
+              <h1>File a found report</h1>
+              <p>
+                You will describe the item, the place, and the date. The title is prefilled from
+                the label — add enough detail for the owner to confirm it is theirs.
+              </p>
+              <ul className="scan-checklist">
+                <li>
+                  <Check size={15} aria-hidden="true" />
+                  Keep the item safe and do not share private details publicly.
+                </li>
+                <li>
+                  <Check size={15} aria-hidden="true" />
+                  Photos help, but avoid showing serial numbers or documents.
+                </li>
+                <li>
+                  <Check size={15} aria-hidden="true" />
+                  The owner submits a claim, and a moderator reviews the handover.
+                </li>
+              </ul>
+              <div className="scan-actions">
+                <Link className="btn" to={reportHref}>
+                  <ArrowRight size={15} aria-hidden="true" />
+                  Continue to found report
+                </Link>
+                <button className="btn ghost" type="button" onClick={() => setStep(1)}>
+                  Back
+                </button>
+              </div>
+              {!user && (
+                <p className="scan-note">
+                  Filing a report needs a free account.{' '}
+                  <Link to="/login" state={{ from: reportHref }}>
+                    Sign in first
+                  </Link>
+                  , then scan the label again if needed.
+                </p>
+              )}
+            </>
           )}
-          <div className="scan-actions">
-            <Link className="btn" to="/report/found">
-              <ArrowRight size={15} aria-hidden="true" />
-              File a found report
-            </Link>
-            <Link className="btn ghost" to={user ? '/dashboard' : '/login'} state={user ? undefined : { from: `/qr/scan/${token}` }}>
-              {user ? 'Go to dashboard' : 'Sign in to claim'}
-            </Link>
-          </div>
+
           <p className="scan-note">
             <EyeOff size={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 5 }} />
             Never remove or resell a registered item. Thank you for helping it get home safely.

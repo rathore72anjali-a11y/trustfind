@@ -4,11 +4,18 @@ const config = require('../config');
 const { query } = require('../db');
 const { uuid, sha256, randomToken } = require('../utils/ids');
 const { isEmail, requireFields, validatePassword } = require('../utils/validation');
-const { requireAuth, signToken, publicUser } = require('../middleware/auth');
+const {
+  requireAuth,
+  signToken,
+  signTwoFactorChallenge,
+  verifyTwoFactorChallenge,
+  publicUser
+} = require('../middleware/auth');
 const { authLimiter } = require('../middleware/rateLimit');
 const { sendMail } = require('../services/mailer');
 const { audit } = require('../services/audit');
 const { issueOtp, verifyOtp, hasRecentVerification } = require('../services/otp');
+const { notify } = require('../services/notifications');
 
 const router = express.Router();
 
@@ -57,6 +64,9 @@ router.post('/register', authLimiter, async (req, res, next) => {
       email_verified: 0
     };
     await issueVerification(user);
+    // Attribute the creation event to the new account so it appears in their
+    // own security activity feed.
+    req.user = user;
     await audit(req, 'user.register', 'user', result.insertId);
     const token = signToken(user);
     res.status(201).json({
@@ -69,6 +79,61 @@ router.post('/register', authLimiter, async (req, res, next) => {
   }
 });
 
+function lockMinutesLeft(lockedUntil) {
+  if (!lockedUntil) return 0;
+  const ms = new Date(lockedUntil).getTime() - Date.now();
+  return ms > 0 ? Math.ceil(ms / 60000) : 0;
+}
+
+async function alertLockout(user, attempts) {
+  const minutes = config.lockoutMinutes;
+  await notify(user.id, {
+    title: 'Sign-in blocked after repeated failures',
+    body:
+      `Someone entered the wrong password ${attempts} times for your account. ` +
+      `Sign-in is paused for ${minutes} minutes. If this was not you, reset your password.`,
+    type: 'account',
+    link: '/forgot-password',
+    email: true
+  });
+}
+
+async function alertNewDevice(user, req, via2fa) {
+  if (!config.loginAlerts) return;
+  const ip = req.ip || 'unknown address';
+  const agent = String(req.headers['user-agent'] || '').slice(0, 120);
+  await notify(user.id, {
+    title: 'New sign-in to your TrustFind account',
+    body:
+      `Your account was signed in from a new address (${ip})${via2fa ? ' after email verification' : ''}. ` +
+      `Device: ${agent || 'unknown'}. If this was not you, reset your password immediately.`,
+    type: 'account',
+    link: '/settings',
+    email: true
+  });
+}
+
+/**
+ * Shared tail of a successful sign-in: record the session, alert when the
+ * address is new, and mint the JWT.
+ */
+async function completeLogin(user, req, res, { via2fa = false } = {}) {
+  const ip = req.ip || null;
+  const knownAddress = user.last_login_ip && user.last_login_ip === ip;
+  await query(
+    `UPDATE users SET last_login_at = NOW(), last_login_ip = ?, failed_login_attempts = 0, locked_until = NULL
+     WHERE id = ?`,
+    [ip, user.id]
+  );
+  // Attribute the audit entry to the account that actually authenticated.
+  req.user = user;
+  await audit(req, via2fa ? 'user.login_2fa' : 'user.login', 'user', user.id, { newAddress: !knownAddress });
+  if (user.last_login_ip && !knownAddress) {
+    alertNewDevice(user, req, via2fa).catch((err) => console.warn('login alert failed', err.message));
+  }
+  res.json({ token: signToken(user), user: publicUser(user) });
+}
+
 router.post('/login', authLimiter, async (req, res, next) => {
   try {
     requireFields(req.body, ['email', 'password']);
@@ -79,14 +144,123 @@ router.post('/login', authLimiter, async (req, res, next) => {
     if (!rows[0]) return res.status(401).json({ error: 'Incorrect email or password.' });
     const user = rows[0];
     if (!user.is_active) return res.status(403).json({ error: 'This account is disabled.' });
+
+    const minutesLeft = lockMinutesLeft(user.locked_until);
+    if (minutesLeft > 0) {
+      return res.status(423).json({
+        error: `Too many failed attempts. Try again in ${minutesLeft} minute${minutesLeft === 1 ? '' : 's'}.`,
+        retryAfterMinutes: minutesLeft
+      });
+    }
+
     const ok = await bcrypt.compare(req.body.password, user.password_hash);
-    if (!ok) return res.status(401).json({ error: 'Incorrect email or password.' });
-    await query('UPDATE users SET last_login_at = NOW() WHERE id = ?', [user.id]);
-    // A stale token may have been sent with this request; attribute the login
-    // to the account that actually authenticated, not the earlier session.
-    req.user = user;
-    await audit(req, 'user.login', 'user', user.id);
-    res.json({ token: signToken(user), user: publicUser(user) });
+    if (!ok) {
+      // A lock that has just expired starts a fresh budget, otherwise the next
+      // single mistake would immediately re-lock the account.
+      const priorAttempts = user.locked_until ? 0 : Number(user.failed_login_attempts || 0);
+      const attempts = priorAttempts + 1;
+      const locked = attempts >= config.lockoutMaxAttempts;
+      await query(
+        `UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?`,
+        [attempts, locked ? new Date(Date.now() + config.lockoutMinutes * 60000) : null, user.id]
+      );
+      req.user = user;
+      await audit(req, 'user.login_failed', 'user', user.id, { attempts, locked });
+      if (locked) {
+        alertLockout(user, attempts).catch((err) => console.warn('lockout alert failed', err.message));
+        return res.status(423).json({
+          error: `Too many failed attempts. Sign-in is paused for ${config.lockoutMinutes} minutes.`,
+          retryAfterMinutes: config.lockoutMinutes
+        });
+      }
+      const left = config.lockoutMaxAttempts - attempts;
+      return res.status(401).json({
+        error: `Incorrect email or password. ${left} attempt${left === 1 ? '' : 's'} left before a temporary lock.`
+      });
+    }
+
+    if (Number(user.two_factor_enabled)) {
+      const otp = await issueOtp(user, { purpose: 'login_2fa' });
+      req.user = user;
+      await audit(req, 'user.login_2fa_challenge', 'user', user.id);
+      return res.json({
+        twoFactorRequired: true,
+        challengeToken: signTwoFactorChallenge(user.id),
+        sentTo: otp.sentTo,
+        expiresInMinutes: otp.expiresInMinutes,
+        delivery: otp.delivery,
+        devCode: otp.devCode
+      });
+    }
+
+    await completeLogin(user, req, res);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/login/2fa', authLimiter, async (req, res, next) => {
+  try {
+    requireFields(req.body, ['challengeToken', 'code']);
+    let payload;
+    try {
+      payload = verifyTwoFactorChallenge(req.body.challengeToken);
+    } catch {
+      return res.status(401).json({ error: 'This sign-in challenge expired. Enter your password again.' });
+    }
+    const rows = await query('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', [payload.sub]);
+    if (!rows[0] || !rows[0].is_active) {
+      return res.status(401).json({ error: 'Account is inactive or not found.' });
+    }
+    const user = rows[0];
+    const minutesLeft = lockMinutesLeft(user.locked_until);
+    if (minutesLeft > 0) {
+      return res.status(423).json({ error: `Account locked. Try again in ${minutesLeft} minutes.` });
+    }
+    const result = await verifyOtp(user.id, req.body.code, 'login_2fa');
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    await completeLogin(user, req, res, { via2fa: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Two-factor enrolment. The user proves control of the mailbox with a code
+ * before 2FA is switched on, so a hijacked session cannot enable it silently.
+ */
+router.post('/2fa/request', requireAuth, authLimiter, async (req, res, next) => {
+  try {
+    const result = await issueOtp(req.user, { purpose: 'login_2fa' });
+    await audit(req, 'user.2fa_request', 'user', req.user.id);
+    res.json({ message: `A 6-digit code was sent to ${result.sentTo}.`, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/2fa/enable', requireAuth, authLimiter, async (req, res, next) => {
+  try {
+    requireFields(req.body, ['code']);
+    const result = await verifyOtp(req.user.id, req.body.code, 'login_2fa');
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    await query('UPDATE users SET two_factor_enabled = 1 WHERE id = ?', [req.user.id]);
+    await audit(req, 'user.2fa_enable', 'user', req.user.id);
+    res.json({ ok: true, twoFactorEnabled: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/2fa/disable', requireAuth, authLimiter, async (req, res, next) => {
+  try {
+    requireFields(req.body, ['password']);
+    const rows = await query('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+    const ok = await bcrypt.compare(req.body.password, rows[0].password_hash);
+    if (!ok) return res.status(400).json({ error: 'Password is incorrect.' });
+    await query('UPDATE users SET two_factor_enabled = 0 WHERE id = ?', [req.user.id]);
+    await audit(req, 'user.2fa_disable', 'user', req.user.id);
+    res.json({ ok: true, twoFactorEnabled: false });
   } catch (err) {
     next(err);
   }
@@ -99,6 +273,36 @@ router.post('/logout', requireAuth, async (req, res, next) => {
     await query('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [req.user.id]);
     await audit(req, 'user.logout', 'user', req.user.id);
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/logout-all', requireAuth, async (req, res, next) => {
+  try {
+    await query('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [req.user.id]);
+    await audit(req, 'user.logout_all', 'user', req.user.id);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * The signed-in member's own security trail. Admin and other actors' entries
+ * are never included, and metadata is omitted so private notes stay private.
+ */
+router.get('/activity', requireAuth, async (req, res, next) => {
+  try {
+    const rows = await query(
+      `SELECT action, entity_type, entity_id, ip_address, created_at
+       FROM audit_logs
+       WHERE actor_id = ?
+       ORDER BY id DESC
+       LIMIT 25`,
+      [req.user.id]
+    );
+    res.json({ activity: rows });
   } catch (err) {
     next(err);
   }
@@ -157,6 +361,7 @@ router.patch('/me', requireAuth, async (req, res, next) => {
   try {
     const fields = [];
     const values = [];
+    let passwordChanged = false;
     if (req.body.fullName) {
       fields.push('full_name = ?');
       values.push(String(req.body.fullName).slice(0, 120));
@@ -184,6 +389,10 @@ router.patch('/me', requireAuth, async (req, res, next) => {
       validatePassword(req.body.newPassword);
       fields.push('password_hash = ?');
       values.push(await bcrypt.hash(req.body.newPassword, config.bcryptRounds));
+      // Rotating the password revokes every other session. The response carries
+      // a fresh token so the device that made the change stays signed in.
+      fields.push('token_version = token_version + 1');
+      passwordChanged = true;
     }
     if (fields.length) {
       values.push(req.user.id);
@@ -208,8 +417,11 @@ router.patch('/me', requireAuth, async (req, res, next) => {
       );
     }
     await audit(req, 'user.update_profile', 'user', req.user.id);
+    if (passwordChanged) await audit(req, 'user.password_change', 'user', req.user.id);
     const rows = await query('SELECT * FROM users WHERE id = ?', [req.user.id]);
-    res.json({ user: publicUser(rows[0]) });
+    const body = { user: publicUser(rows[0]) };
+    if (passwordChanged) body.token = signToken(rows[0]);
+    res.json(body);
   } catch (err) {
     next(err);
   }

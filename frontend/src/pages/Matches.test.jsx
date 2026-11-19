@@ -16,6 +16,7 @@ const match = {
 };
 
 vi.mock('../api', () => ({
+  initToken: async () => {},
   getToken: () => null,
   setToken: () => {},
   api: vi.fn(async () => ({ matches: [match] }))

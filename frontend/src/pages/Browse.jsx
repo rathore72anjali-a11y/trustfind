@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   Handshake,
@@ -13,6 +14,9 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../api';
+import { useAuth } from '../AuthContext';
+import { useI18n } from '../i18n';
+import { useToast } from '../components/Toast';
 import ItemCard from '../components/ItemCard';
 import {
   Breadcrumbs,
@@ -46,7 +50,13 @@ function categoryLabel(category) {
 }
 
 export default function Browse({ fixedType = '' }) {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const { push } = useToast();
   const [params, setParams] = useSearchParams();
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [savingSearch, setSavingSearch] = useState(false);
   const paramsKey = params.toString();
   const q = params.get('q') || '';
   const type = fixedType || params.get('type') || '';
@@ -112,6 +122,33 @@ export default function Browse({ fixedType = '' }) {
       active = false;
     };
   }, [paramsKey, reloadKey, fixedType]);
+
+  async function saveSearch(event) {
+    event.preventDefault();
+    if (!user) {
+      push(t('browse.loginToSave'), 'info');
+      return;
+    }
+    const suggested =
+      [type, category, q].filter(Boolean).join(' · ') || (fixedType ? `All ${fixedType}` : 'All reports');
+    setSavingSearch(true);
+    try {
+      await api('/saved-searches', {
+        method: 'POST',
+        body: {
+          name: saveName.trim() || suggested,
+          queryString: `?${paramsKey}`
+        }
+      });
+      push(t('browse.saved'), 'success');
+      setSaveOpen(false);
+      setSaveName('');
+    } catch (err) {
+      push(err.message || t('browse.saveFailed'), 'error');
+    } finally {
+      setSavingSearch(false);
+    }
+  }
 
   const activeFilters = useMemo(() => {
     const entries = [];
@@ -182,30 +219,55 @@ export default function Browse({ fixedType = '' }) {
       <PageHeader
         eyebrow={fixedType ? 'Browse by report type' : 'Community reports'}
         title={
-          fixedType
-            ? fixedType === 'lost'
-              ? 'Lost items'
-              : 'Found items'
-            : 'Browse lost and found'
+          fixedType === 'lost'
+            ? t('browse.lostTitle')
+            : fixedType === 'found'
+              ? t('browse.foundTitle')
+              : t('browse.title')
         }
         description={
           fixedType
             ? `Every public ${fixedType} report, newest first. Use the filters to narrow by category, colour, place or date. Private notes and claim evidence are never shown here.`
-            : 'Search public reports by item, place and date. Private verification notes, contact details and claim evidence are never shown here.'
+            : t('browse.subtitle')
         }
         actions={
           <>
+            <button type="button" className="btn ghost" onClick={() => setSaveOpen((open) => !open)}>
+              <Bookmark size={16} aria-hidden="true" />
+              {t('browse.saveSearch')}
+            </button>
             <Link className="btn ghost" to="/map">
               <Map size={16} aria-hidden="true" />
-              Map view
+              {t('browse.mapView')}
             </Link>
             <Link className="btn secondary" to={fixedType === 'lost' ? '/report/lost' : '/report/found'}>
               <Handshake size={16} aria-hidden="true" />
-              {fixedType === 'lost' ? 'Report lost' : 'Report found'}
+              {fixedType === 'lost' ? t('browse.reportLost') : t('browse.reportFound')}
             </Link>
           </>
         }
       />
+
+      {saveOpen && (
+        <form className="save-search-bar" onSubmit={saveSearch}>
+          <label htmlFor="save-search-name" className="sr-only">
+            {t('browse.saveSearchName')}
+          </label>
+          <input
+            id="save-search-name"
+            value={saveName}
+            onChange={(event) => setSaveName(event.target.value)}
+            placeholder={t('browse.saveSearchName')}
+            maxLength={120}
+          />
+          <button className="btn sm" type="submit" disabled={savingSearch}>
+            {savingSearch ? 'Saving…' : t('common.save')}
+          </button>
+          <button type="button" className="btn ghost sm" onClick={() => setSaveOpen(false)}>
+            {t('common.cancel')}
+          </button>
+        </form>
+      )}
 
       {!fixedType && (
         <div className="btn-row mt-0 mb-16">

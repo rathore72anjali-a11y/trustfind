@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { api, getToken, setToken } from './api';
+import { api, getToken, initToken, setToken } from './api';
 
 const AuthContext = createContext(null);
 
@@ -10,6 +10,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   async function refresh() {
+    await initToken();
     if (!getToken()) {
       setUser(null);
       setPreferences(null);
@@ -44,6 +45,16 @@ export function AuthProvider({ children }) {
       loading,
       async login(email, password) {
         const data = await api('/auth/login', { method: 'POST', body: { email, password } });
+        if (data.twoFactorRequired) return data;
+        setToken(data.token);
+        setUser(data.user);
+        return data.user;
+      },
+      async verifyTwoFactor(challengeToken, code) {
+        const data = await api('/auth/login/2fa', {
+          method: 'POST',
+          body: { challengeToken, code }
+        });
         setToken(data.token);
         setUser(data.user);
         return data.user;

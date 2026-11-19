@@ -18,6 +18,10 @@ router.get('/:token', async (req, res, next) => {
             ? 'image/gif'
             : 'image/jpeg';
     res.setHeader('Content-Type', mime);
+    // Uploaded evidence must never execute as a document in the browser.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'private, max-age=60');
     res.send(buf);
   } catch (err) {

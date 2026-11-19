@@ -19,6 +19,7 @@ import {
   Users
 } from 'lucide-react';
 import { api } from '../api';
+import { actionLabel, humanize } from '../auditLabels';
 import { useAuth } from '../AuthContext';
 import { useToast } from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -66,42 +67,6 @@ const ROLE_LABELS = {
   moderator: 'Moderator',
   admin: 'Administrator'
 };
-
-const AUDIT_LABELS = {
-  'admin.user_update': 'Member access updated',
-  'admin.flag_review': 'Safety flag reviewed',
-  'admin.report_status': 'Report status overridden',
-  'user.register': 'Account created',
-  'user.login': 'Signed in',
-  'user.logout': 'Signed out',
-  'user.otp_request': 'Email control code requested',
-  'user.otp_verify': 'Email control code verified',
-  'user.update_profile': 'Profile updated',
-  'user.delete_account': 'Account deleted',
-  'match.decision': 'Match suggestion reviewed',
-  'claim.submit': 'Claim submitted',
-  'claim.review': 'Claim reviewed',
-  'org.create': 'Workspace created',
-  'org.join': 'Workspace joined',
-  'org.member_role': 'Workspace member role changed',
-  'qr.create': 'QR tag created',
-  'qr.disable': 'QR tag disabled',
-  'recovery.confirm': 'Handover confirmed',
-  'recovery.dispute': 'Handover disputed',
-  'report.create': 'Report filed',
-  'report.update': 'Report updated',
-  'report.close': 'Report closed'
-};
-
-function humanize(value) {
-  const text = String(value || '').replaceAll('_', ' ').trim();
-  return text ? text[0].toUpperCase() + text.slice(1) : '';
-}
-
-function actionLabel(action) {
-  if (AUDIT_LABELS[action]) return AUDIT_LABELS[action];
-  return humanize(String(action || '').replaceAll('.', ' '));
-}
 
 function formatDateTime(value) {
   if (!value) return '—';
@@ -1265,6 +1230,7 @@ export default function Admin() {
                                 <th scope="col">Actor</th>
                                 <th scope="col">Action</th>
                                 <th scope="col">Entity</th>
+                                <th scope="col">IP</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1286,6 +1252,9 @@ export default function Admin() {
                                     <span className="id-text">
                                       {entry.entity_type} · {entry.entity_id}
                                     </span>
+                                  </td>
+                                  <td data-label="IP">
+                                    <span className="id-text">{entry.ip_address || '—'}</span>
                                   </td>
                                 </tr>
                               ))}

@@ -4873,6 +4873,171 @@ td select {
   font-size: 0.84rem;
 }
 
+.recovery-insights .help {
+  max-width: 70ch;
+}
+
+.insights-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.insight-block {
+  min-width: 0;
+}
+
+.insight-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.insight-stat {
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+}
+
+.insight-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.insight-subhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.insight-list {
+  display: grid;
+  gap: 12px;
+}
+
+.insight-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  font-size: 0.84rem;
+  color: var(--ink-2);
+}
+
+.insight-row-value {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.insight-meter {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.insight-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--teal), var(--teal-2, var(--teal)));
+  min-width: 2px;
+}
+
+.location-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: location;
+}
+
+.location-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.location-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.location-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.location-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--navy, var(--teal));
+  min-width: 2px;
+}
+
+.location-count {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.impact-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.impact-stat {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+}
+
+.impact-stat .icon-tile {
+  margin-bottom: 2px;
+}
+
+.impact-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.personal-recent {
+  display: grid;
+  gap: 0;
+}
+
 .admin-layout {
   display: grid;
   grid-template-columns: 218px minmax(0, 1fr);
@@ -5380,11 +5545,13 @@ td select {
     position: static;
   }
 
-  .analytics-charts {
+  .analytics-charts,
+  .insights-grid {
     grid-template-columns: 1fr;
   }
 
-  .analytics-kpis {
+  .analytics-kpis,
+  .impact-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -6359,6 +6526,101 @@ td select {
   color: var(--muted);
   font-size: 0.76rem;
   line-height: 1.55;
+}
+
+.scan-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.scan-steps li {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  opacity: 0.72;
+}
+
+.scan-steps li.active,
+.scan-steps li.done {
+  opacity: 1;
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+}
+
+.scan-step-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.scan-steps li.active .scan-step-num,
+.scan-steps li.done .scan-step-num {
+  color: #fff;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.scan-step-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scan-step-copy strong {
+  color: var(--ink);
+  font-size: 0.78rem;
+}
+
+.scan-step-copy span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.scan-checklist {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  color: var(--ink-2);
+  font-size: 0.84rem;
+}
+
+.scan-checklist li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+
+.scan-checklist li svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--teal);
+}
+
+@media (max-width: 560px) {
+  .scan-steps {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 960px) {
@@ -7762,4 +8024,208 @@ body.login-body #root {
   .login-ping {
     animation: none;
   }
+}
+
+/* App shell additions: language switch, app lock, saved searches */
+.lang-btn {
+  gap: 6px;
+  padding-inline: 9px;
+}
+
+.lang-code {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.login-card-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.login-card-top-actions .link-btn {
+  color: #a9c1d8;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.login-card-top-actions .link-btn:hover {
+  color: #8ff4e4;
+}
+
+.save-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: -4px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: var(--shadow-xs);
+}
+
+.save-search-bar input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.app-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(6, 18, 32, 0.88);
+  backdrop-filter: blur(14px);
+}
+
+.app-lock-card {
+  width: min(100%, 360px);
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  padding: 30px 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.app-lock-icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  border: 1px solid var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.app-lock-card h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.app-lock-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.app-lock-pin {
+  width: 100%;
+  padding: 12px;
+  text-align: center;
+  font-size: 1.35rem;
+  letter-spacing: 0.5em;
+}
+
+.app-lock-error {
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.app-lock-hint {
+  font-size: 0.74rem;
+}
+
+.app-lock-card .btn.block {
+  width: 100%;
+}
+
+/* Password strength meter and security activity */
+.pw-meter {
+  display: grid;
+  gap: 6px;
+  margin: -6px 0 4px;
+}
+
+.pw-meter-bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.pw-meter-bars span {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 160ms ease;
+}
+
+.pw-meter-bars span.on {
+  background: var(--teal);
+}
+
+.pw-meter-label {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+
+.activity-head h4 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.activity-list {
+  display: grid;
+  gap: 0;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--teal);
+}
+
+.activity-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.activity-copy strong {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.activity-copy span {
+  color: var(--muted);
+  font-size: 0.72rem;
 }

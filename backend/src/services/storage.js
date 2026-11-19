@@ -154,8 +154,22 @@ async function signedUrlFor(req, key) {
   return publicFileUrl(req, key);
 }
 
-function objectKey(folder, originalName) {
+const MIME_EXTENSION = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif'
+};
+
+function objectKey(folder, originalName, mimeType) {
   const safe = String(originalName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+  const ext = MIME_EXTENSION[mimeType];
+  if (ext) {
+    // The stored extension follows the sniffed content type, not the name the
+    // uploader chose, so the file route can serve it with a matching MIME type.
+    const base = safe.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-70) || 'image';
+    return `${folder}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${base}.${ext}`;
+  }
   return `${folder}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safe}`;
 }
 

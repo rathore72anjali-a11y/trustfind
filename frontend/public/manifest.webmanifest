@@ -1,0 +1,18 @@
+{
+  "name": "TrustFind — Smart Lost & Found",
+  "short_name": "TrustFind",
+  "description": "Report, match, and recover lost items securely with human-reviewed claims.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fa",
+  "theme_color": "#0a1f38",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

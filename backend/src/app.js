@@ -56,6 +56,8 @@ app.use('/api/organizations', require('./routes/organizations'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/assistant', require('./routes/assistant'));
+app.use('/api/watchlist', require('./routes/watchlist'));
+app.use('/api/saved-searches', require('./routes/savedSearches'));
 app.use('/api/files', require('./routes/files'));
 
 app.use(notFound);

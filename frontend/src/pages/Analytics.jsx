@@ -11,18 +11,24 @@ import {
   YAxis
 } from 'recharts';
 import {
+  Activity,
+  Bookmark,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Clock3,
+  Download,
   FileStack,
   Info,
+  MapPin,
   RefreshCw,
+  Search,
   Sparkles,
   Timer
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
-import { Breadcrumbs, PageHeader, Skeleton } from '../components/ui';
-
+import { Breadcrumbs, PageHeader, Skeleton, StatusBadge } from '../components/ui';
 const CHART_COLOR = '#149e9b';
 
 const TOOLTIP_STYLE = {
@@ -51,6 +57,22 @@ function formatHours(value) {
   const hours = Number(value);
   if (hours >= 0 && hours < 1) return '<1h';
   return `${Math.round(hours * 10) / 10}h`;
+}
+
+function formatDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function statusLabel(value) {
+  return categoryLabel(String(value || 'unknown').replaceAll('_', ' '));
+}
+
+function csvCell(value) {
+  const text = String(value ?? '');
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 function AnalyticsSkeleton() {
@@ -112,9 +134,55 @@ export default function Analytics() {
   const totals = data?.totals;
   const categories = data?.categories || [];
   const trends = data?.trends || [];
+  const claimsByStatus = data?.claimsByStatus || [];
+  const topLocations = data?.topLocations || [];
+  const personal = data?.personal;
   const recoveryRate =
-    totals && totals.reports > 0 ? Math.round((totals.recovered / totals.reports) * 100) : null;
+    totals && totals.recoveryRate !== undefined && totals.recoveryRate !== null
+      ? totals.recoveryRate
+      : totals && totals.lost > 0
+        ? Math.round((totals.recovered / totals.lost) * 1000) / 10
+        : null;
   const categoryHeight = Math.max(260, Math.min(420, categories.length * 36));
+  const claimTotal = claimsByStatus.reduce((sum, row) => sum + (Number(row.count) || 0), 0);
+  const maxLocation = topLocations.reduce((max, row) => Math.max(max, Number(row.count) || 0), 0);
+
+  function exportCsv() {
+    if (!data) return;
+    const lines = [];
+    const add = (...cells) => lines.push(cells.map(csvCell).join(','));
+    add('Section', 'Label', 'Value');
+    add('Totals', 'Reports filed', totals.reports);
+    add('Totals', 'Lost', totals.lost);
+    add('Totals', 'Found', totals.found);
+    add('Totals', 'Pending', totals.pending);
+    add('Totals', 'Recovered', totals.recovered);
+    add('Totals', 'Recovery rate (%)', recoveryRate ?? '');
+    add('Totals', 'Claims filed', totals.claims);
+    add('Totals', 'Avg recovery hours', totals.avgRecoveryHours ?? '');
+    add('Totals', 'Avg claim decision hours', totals.avgClaimDecisionHours ?? '');
+    lines.push('');
+    add('Category', 'Reports');
+    categories.forEach((row) => add(categoryLabel(row.category), row.count));
+    lines.push('');
+    add('Day', 'Reports');
+    trends.forEach((row) => add(row.day, row.count));
+    lines.push('');
+    add('Claim status', 'Count');
+    claimsByStatus.forEach((row) => add(statusLabel(row.status), row.count));
+    lines.push('');
+    add('Location', 'Reports');
+    topLocations.forEach((row) => add(row.location_name, row.count));
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `trustfind-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
 
   const cards = totals
     ? [
@@ -137,8 +205,8 @@ export default function Analytics() {
           value: totals.recovered,
           hint:
             recoveryRate === null
-              ? 'No reports filed yet.'
-              : `${recoveryRate}% of all reports returned.`,
+              ? 'No lost reports filed yet.'
+              : `${recoveryRate}% of lost reports recovered.`,
           icon: CheckCircle2,
           tone: 'green'
         },
@@ -177,15 +245,21 @@ export default function Analytics() {
         title="Analytics"
         description="Live figures from the TrustFind database, not sample placeholders. Use them to understand report volume, outcomes, and recovery time."
         actions={
-          <button
-            className="btn secondary"
-            type="button"
-            onClick={() => setReloadKey((key) => key + 1)}
-            disabled={loading}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            {loading ? 'Refreshing…' : 'Refresh data'}
-          </button>
+          <>
+            <button className="btn ghost" type="button" onClick={exportCsv} disabled={!data || loading}>
+              <Download size={15} aria-hidden="true" />
+              Export CSV
+            </button>
+            <button
+              className="btn secondary"
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              disabled={loading}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              {loading ? 'Refreshing…' : 'Refresh data'}
+            </button>
+          </>
         }
       />
 
@@ -362,6 +436,136 @@ export default function Analytics() {
               )}
             </section>
           </div>
+
+          <section className="chart-card recovery-insights" aria-labelledby="recovery-insights-heading">
+            <h2 id="recovery-insights-heading">Recovery insights</h2>
+            <p className="help">
+              How often lost reports come home, how quickly claims get a decision, and the places
+              where reports cluster.
+            </p>
+            <div className="insights-grid">
+              <div className="insight-block">
+                <div className="insight-stats">
+                  <div className="insight-stat">
+                    <span className="stat-label">Recovery rate</span>
+                    <span className="insight-value">{recoveryRate === null ? '–' : `${recoveryRate}%`}</span>
+                    <span className="stat-hint">Share of lost reports marked recovered.</span>
+                  </div>
+                  <div className="insight-stat">
+                    <span className="stat-label">Avg. claim decision</span>
+                    <span className="insight-value">{formatHours(totals?.avgClaimDecisionHours)}</span>
+                    <span className="stat-hint">From claim filed to a recorded decision.</span>
+                  </div>
+                </div>
+
+                <h3 className="insight-subhead">Claims by status</h3>
+                {claimsByStatus.length === 0 ? (
+                  <div className="chart-empty">No claims have been filed yet.</div>
+                ) : (
+                  <div className="insight-list">
+                    {claimsByStatus.map((row) => {
+                      const count = Number(row.count) || 0;
+                      const share = claimTotal > 0 ? Math.round((count / claimTotal) * 100) : 0;
+                      return (
+                        <div className="insight-row" key={row.status}>
+                          <div className="insight-row-head">
+                            <span>{statusLabel(row.status)}</span>
+                            <span className="insight-row-value">
+                              {count} · {share}%
+                            </span>
+                          </div>
+                          <div className="insight-meter" aria-hidden="true">
+                            <span style={{ width: `${share}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="insight-block">
+                <h3 className="insight-subhead">
+                  <MapPin size={15} aria-hidden="true" />
+                  Top locations
+                </h3>
+                {topLocations.length === 0 ? (
+                  <div className="chart-empty">No location data has been recorded yet.</div>
+                ) : (
+                  <ol className="location-list">
+                    {topLocations.map((row) => {
+                      const count = Number(row.count) || 0;
+                      const share = maxLocation > 0 ? Math.round((count / maxLocation) * 100) : 0;
+                      return (
+                        <li className="location-row" key={row.location_name}>
+                          <span className="location-name">{row.location_name}</span>
+                          <span className="location-meter" aria-hidden="true">
+                            <span style={{ width: `${share}%` }} />
+                          </span>
+                          <span className="location-count">{count}</span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {personal && (
+            <section className="chart-card personal-impact" aria-labelledby="personal-impact-heading">
+              <h2 id="personal-impact-heading">Your impact</h2>
+              <p className="help">Your own reports, claims and saved items — separate from community totals.</p>
+              <div className="impact-stats">
+                {[
+                  { label: 'Your reports', value: personal.reports, icon: FileStack },
+                  { label: 'Recovered', value: personal.recovered, icon: CheckCircle2 },
+                  { label: 'Still open', value: personal.open, icon: Clock3 },
+                  { label: 'Claims filed', value: personal.claims, icon: ClipboardList },
+                  { label: 'Watching', value: personal.watchlist, icon: Bookmark },
+                  { label: 'Saved searches', value: personal.savedSearches, icon: Search }
+                ].map((stat) => {
+                  const Icon = stat.icon;
+                  return (
+                    <div className="impact-stat" key={stat.label}>
+                      <span className="icon-tile small" aria-hidden="true">
+                        <Icon size={15} />
+                      </span>
+                      <span className="impact-value">{stat.value}</span>
+                      <span className="stat-label">{stat.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <h3 className="insight-subhead">Your latest reports</h3>
+              {personal.recent?.length ? (
+                <div className="personal-recent">
+                  {personal.recent.map((row) => (
+                    <Link className="list-row" key={row.public_id} to={`/items/${row.public_id}`}>
+                      <span className="list-thumb" aria-hidden="true">
+                        <Activity size={17} />
+                      </span>
+                      <span className="list-copy">
+                        <strong>{row.title}</strong>
+                        <span>
+                          {categoryLabel(row.report_type)} · Filed {formatDate(row.created_at) || 'recently'}
+                        </span>
+                      </span>
+                      <StatusBadge status={row.status} />
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="chart-empty">
+                  You have not filed a report yet.{' '}
+                  <Link className="link-btn" to="/report/lost">
+                    Report a lost item
+                  </Link>
+                </div>
+              )}
+            </section>
+          )}
 
           <p className="form-note">
             <Info size={15} aria-hidden="true" />

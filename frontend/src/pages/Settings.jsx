@@ -1,18 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
   Eye,
   EyeOff,
+  KeyRound,
   LockKeyhole,
+  LogOut,
   MailCheck,
+  MonitorSmartphone,
+  RefreshCw,
   Save,
   ShieldCheck,
+  Smartphone,
   Trash2,
   TriangleAlert,
   UserRound
 } from 'lucide-react';
-import { api } from '../api';
+import { api, setToken } from '../api';
+import { actionLabel } from '../auditLabels';
 import { useAuth } from '../AuthContext';
+import { useI18n } from '../i18n';
+import {
+  appLockSupported,
+  clearAppLock,
+  getAppLock,
+  setAppLock
+} from '../appLock';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/Toast';
 import { Avatar, Badge, Breadcrumbs, Field, PageHeader } from '../components/ui';
@@ -28,6 +41,30 @@ const SECTIONS = [
 function focusFirstField(errors, fieldIds) {
   const first = Object.keys(errors)[0];
   if (first) document.getElementById(fieldIds[first])?.focus();
+}
+
+function passwordScore(value) {
+  const text = String(value || '');
+  if (text.length < 8) return 0;
+  let score = 1;
+  if (text.length >= 12) score += 1;
+  if (/[a-z]/.test(text) && /[A-Z]/.test(text)) score += 1;
+  if (/\d/.test(text) && /[^a-z0-9]/i.test(text)) score += 1;
+  return Math.min(score, 4);
+}
+
+const SCORE_LABELS = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
+
+function formatWhen(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 }
 
 function SectionHead({ id, icon: Icon, title, description }) {
@@ -89,6 +126,7 @@ function SwitchRow({ title, description, checked, onChange }) {
 
 export default function Settings() {
   const { user, preferences, otpVerifiedRecently, refresh, logout } = useAuth();
+  const { changeLanguage } = useI18n();
   const { push } = useToast();
   const prefs = preferences || {};
 
@@ -118,6 +156,144 @@ export default function Settings() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState('');
   const [otpBusy, setOtpBusy] = useState('');
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user.twoFactorEnabled));
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorNotice, setTwoFactorNotice] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
+  const [twoFactorBusy, setTwoFactorBusy] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
+  const [lockConfigured, setLockConfigured] = useState(false);
+  const [lockPin, setLockPin] = useState('');
+  const [lockConfirm, setLockConfirm] = useState('');
+  const [lockError, setLockError] = useState('');
+  const [lockBusy, setLockBusy] = useState('');
+  const [activity, setActivity] = useState([]);
+  const [activityError, setActivityError] = useState('');
+  const [activityBusy, setActivityBusy] = useState(false);
+  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
+
+  const score = passwordScore(password.next);
+
+  function loadActivity() {
+    setActivityError('');
+    api('/auth/activity')
+      .then((data) => setActivity(data.activity || []))
+      .catch((err) => setActivityError(err.message));
+  }
+
+  useEffect(() => {
+    loadActivity();
+  }, []);
+
+  useEffect(() => {
+    setTwoFactorEnabled(Boolean(user.twoFactorEnabled));
+  }, [user.twoFactorEnabled]);
+
+  useEffect(() => {
+    if (!appLockSupported()) return;
+    getAppLock().then((config) => setLockConfigured(Boolean(config)));
+  }, []);
+
+  async function requestTwoFactor() {
+    setTwoFactorBusy('request');
+    setTwoFactorError('');
+    setTwoFactorNotice('');
+    try {
+      const data = await api('/auth/2fa/request', { method: 'POST', body: {} });
+      setTwoFactorNotice(
+        `${data.message}${data.devCode ? ` Local development code: ${data.devCode}` : ''}`
+      );
+    } catch (err) {
+      setTwoFactorError(err.message);
+    } finally {
+      setTwoFactorBusy('');
+    }
+  }
+
+  async function enableTwoFactor(event) {
+    event.preventDefault();
+    setTwoFactorError('');
+    if (!/^\d{6}$/.test(twoFactorCode.trim())) {
+      setTwoFactorError('Enter the 6-digit code from your email.');
+      document.getElementById('settings-2fa-code')?.focus();
+      return;
+    }
+    setTwoFactorBusy('enable');
+    try {
+      await api('/auth/2fa/enable', { method: 'POST', body: { code: twoFactorCode.trim() } });
+      setTwoFactorEnabled(true);
+      setTwoFactorCode('');
+      setTwoFactorNotice('Two-factor sign-in is on. Every sign-in now asks for an emailed code.');
+      await refresh();
+      push('Two-factor sign-in enabled.', 'success');
+    } catch (err) {
+      setTwoFactorError(err.message);
+    } finally {
+      setTwoFactorBusy('');
+    }
+  }
+
+  async function disableTwoFactor(event) {
+    event.preventDefault();
+    setTwoFactorError('');
+    if (!disablePassword) {
+      setTwoFactorError('Enter your password to turn off two-factor sign-in.');
+      return;
+    }
+    setTwoFactorBusy('disable');
+    try {
+      await api('/auth/2fa/disable', { method: 'POST', body: { password: disablePassword } });
+      setTwoFactorEnabled(false);
+      setDisablePassword('');
+      setTwoFactorNotice('Two-factor sign-in is off.');
+      await refresh();
+      push('Two-factor sign-in disabled.', 'info');
+    } catch (err) {
+      setTwoFactorError(err.message);
+    } finally {
+      setTwoFactorBusy('');
+    }
+  }
+
+  async function saveAppLock(event) {
+    event.preventDefault();
+    setLockError('');
+    if (!/^\d{4,6}$/.test(lockPin)) {
+      setLockError('Choose a 4–6 digit PIN.');
+      return;
+    }
+    if (lockPin !== lockConfirm) {
+      setLockError('The two PINs do not match.');
+      return;
+    }
+    setLockBusy('save');
+    try {
+      await setAppLock(lockPin);
+      setLockPin('');
+      setLockConfirm('');
+      setLockConfigured(true);
+      window.dispatchEvent(new Event('tf:app-lock-changed'));
+      push('App lock enabled. The PIN is needed after a minute in the background.', 'success');
+    } catch (err) {
+      setLockError(err.message);
+    } finally {
+      setLockBusy('');
+    }
+  }
+
+  async function removeAppLock() {
+    setLockBusy('remove');
+    try {
+      await clearAppLock();
+      setLockConfigured(false);
+      window.dispatchEvent(new Event('tf:app-lock-changed'));
+      push('App lock removed.', 'info');
+    } catch (err) {
+      setLockError(err.message);
+    } finally {
+      setLockBusy('');
+    }
+  }
 
   function updateProfile(field, value) {
     setProfile((current) => ({ ...current, [field]: value }));
@@ -148,6 +324,7 @@ export default function Settings() {
         }
       });
       await refresh();
+      changeLanguage(profile.locale);
       push('Profile updated.');
     } catch (err) {
       push(err.message, 'error');
@@ -200,6 +377,9 @@ export default function Settings() {
     const nextErrors = {};
     if (!password.current) nextErrors.current = 'Enter your current password.';
     if (password.next.length < 8) nextErrors.next = 'Use at least 8 characters.';
+    else if (!/[a-z]/i.test(password.next) || !/\d/.test(password.next)) {
+      nextErrors.next = 'Include at least one letter and one number.';
+    }
     if (password.confirm !== password.next) nextErrors.confirm = 'Passwords do not match.';
     if (Object.keys(nextErrors).length) {
       setPasswordErrors(nextErrors);
@@ -212,18 +392,36 @@ export default function Settings() {
     }
     setSaving('password');
     try {
-      await api('/auth/me', {
+      const data = await api('/auth/me', {
         method: 'PATCH',
         body: { currentPassword: password.current, newPassword: password.next }
       });
+      // Changing the password revokes every other session; keep this device
+      // signed in with the fresh token the server returns.
+      if (data.token) setToken(data.token);
       setPassword({ current: '', next: '', confirm: '' });
       setPasswordErrors({});
-      push('Password updated.');
+      push('Password updated. Other devices were signed out.');
+      loadActivity();
     } catch (err) {
       setPasswordErrors({ current: err.message });
       focusFirstField({ current: err.message }, { current: 'settings-current-password' });
     } finally {
       setSaving('');
+    }
+  }
+
+  async function signOutEverywhere() {
+    setActivityBusy(true);
+    try {
+      await api('/auth/logout-all', { method: 'POST', body: {} });
+      setConfirmSignOutAll(false);
+      push('Every session was signed out. Sign in again to continue.', 'info');
+      await logout({ remote: false });
+    } catch (err) {
+      push(err.message, 'error');
+    } finally {
+      setActivityBusy(false);
     }
   }
 
@@ -468,6 +666,19 @@ export default function Settings() {
                   autoComplete="new-password"
                 />
               </div>
+              {password.next && (
+                <div className="pw-meter" aria-live="polite">
+                  <div className="pw-meter-bars" aria-hidden="true">
+                    {[0, 1, 2, 3].map((index) => (
+                      <span key={index} className={index < score ? 'on' : ''} />
+                    ))}
+                  </div>
+                  <span className="pw-meter-label">
+                    Password strength: {SCORE_LABELS[score]}
+                    {score < 3 ? ' — add length, capitals, and a symbol.' : ''}
+                  </span>
+                </div>
+              )}
               <div className="settings-actions">
                 <button className="btn" type="submit" disabled={saving === 'password'}>
                   <Save size={15} aria-hidden="true" />
@@ -528,6 +739,224 @@ export default function Settings() {
                   </button>
                 </form>
               </div>
+            </div>
+
+            <div className="otp-panel">
+              <div className="otp-panel-head">
+                <span className="icon-tile small" aria-hidden="true">
+                  <KeyRound size={16} />
+                </span>
+                <div>
+                  <h3>
+                    Two-factor sign-in{' '}
+                    {twoFactorEnabled ? (
+                      <Badge tone="green" icon={ShieldCheck}>
+                        On
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral">Off</Badge>
+                    )}
+                  </h3>
+                  <p>
+                    When on, every password sign-in also asks for a 6-digit code sent to your email.
+                    The code confirms control of the inbox, not ownership of an item.
+                  </p>
+                </div>
+              </div>
+              {twoFactorNotice && (
+                <p className="banner ok" role="status">
+                  {twoFactorNotice}
+                </p>
+              )}
+              {twoFactorError && (
+                <p className="banner error" role="alert">
+                  {twoFactorError}
+                </p>
+              )}
+              {twoFactorEnabled ? (
+                <form className="otp-actions" onSubmit={disableTwoFactor} noValidate>
+                  <Field label="Password" htmlFor="settings-2fa-password">
+                    <input
+                      id="settings-2fa-password"
+                      type="password"
+                      value={disablePassword}
+                      onChange={(event) => setDisablePassword(event.target.value)}
+                      autoComplete="current-password"
+                    />
+                  </Field>
+                  <button className="btn ghost" type="submit" disabled={twoFactorBusy === 'disable'}>
+                    {twoFactorBusy === 'disable' ? 'Turning off…' : 'Turn off two-factor'}
+                  </button>
+                </form>
+              ) : (
+                <div className="otp-actions">
+                  <button
+                    className="btn secondary"
+                    type="button"
+                    onClick={requestTwoFactor}
+                    disabled={twoFactorBusy === 'request'}
+                  >
+                    {twoFactorBusy === 'request' ? 'Sending…' : 'Send setup code'}
+                  </button>
+                  <form className="otp-row" onSubmit={enableTwoFactor} noValidate>
+                    <Field label="Setup code" htmlFor="settings-2fa-code">
+                      <input
+                        id="settings-2fa-code"
+                        className="code-input"
+                        value={twoFactorCode}
+                        onChange={(event) =>
+                          setTwoFactorCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="000000"
+                      />
+                    </Field>
+                    <button className="btn" type="submit" disabled={twoFactorBusy === 'enable'}>
+                      {twoFactorBusy === 'enable' ? 'Enabling…' : 'Turn on two-factor'}
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+
+            {appLockSupported() && (
+              <div className="otp-panel">
+                <div className="otp-panel-head">
+                  <span className="icon-tile small" aria-hidden="true">
+                    <Smartphone size={16} />
+                  </span>
+                  <div>
+                    <h3>
+                      App lock{' '}
+                      {lockConfigured ? (
+                        <Badge tone="green" icon={LockKeyhole}>
+                          On
+                        </Badge>
+                      ) : (
+                        <Badge tone="neutral">Off</Badge>
+                      )}
+                    </h3>
+                    <p>
+                      Require a 4–6 digit PIN when TrustFind returns from the background. The PIN is
+                      stored as a salted hash on this device, never in the page.
+                    </p>
+                  </div>
+                </div>
+                {lockError && (
+                  <p className="banner error" role="alert">
+                    {lockError}
+                  </p>
+                )}
+                {lockConfigured ? (
+                  <div className="settings-actions">
+                    <button
+                      className="btn ghost"
+                      type="button"
+                      onClick={removeAppLock}
+                      disabled={lockBusy === 'remove'}
+                    >
+                      {lockBusy === 'remove' ? 'Removing…' : 'Remove app lock'}
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={saveAppLock} noValidate>
+                    <div className="form-grid">
+                      <Field label="New PIN" htmlFor="settings-lock-pin">
+                        <input
+                          id="settings-lock-pin"
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="new-password"
+                          maxLength={6}
+                          value={lockPin}
+                          onChange={(event) =>
+                            setLockPin(event.target.value.replace(/\D/g, '').slice(0, 6))
+                          }
+                        />
+                      </Field>
+                      <Field label="Confirm PIN" htmlFor="settings-lock-confirm">
+                        <input
+                          id="settings-lock-confirm"
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="new-password"
+                          maxLength={6}
+                          value={lockConfirm}
+                          onChange={(event) =>
+                            setLockConfirm(event.target.value.replace(/\D/g, '').slice(0, 6))
+                          }
+                        />
+                      </Field>
+                    </div>
+                    <div className="settings-actions">
+                      <button className="btn" type="submit" disabled={lockBusy === 'save'}>
+                        <LockKeyhole size={15} aria-hidden="true" />
+                        {lockBusy === 'save' ? 'Saving…' : 'Enable app lock'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            <div className="otp-panel">
+              <div className="otp-panel-head">
+                <span className="icon-tile small" aria-hidden="true">
+                  <MonitorSmartphone size={16} />
+                </span>
+                <div>
+                  <h3>Active sessions</h3>
+                  <p>
+                    Signing out here revokes this session. Use the button to revoke every device at
+                    once, for example after losing a phone or seeing a sign-in you do not recognise.
+                  </p>
+                </div>
+              </div>
+              <div className="settings-actions">
+                <button
+                  className="btn ghost"
+                  type="button"
+                  onClick={() => setConfirmSignOutAll(true)}
+                  disabled={activityBusy}
+                >
+                  <LogOut size={15} aria-hidden="true" />
+                  Sign out of all devices
+                </button>
+              </div>
+
+              <div className="activity-head">
+                <h4>Recent security activity</h4>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={loadActivity}
+                  disabled={activityBusy}
+                >
+                  <RefreshCw size={12} aria-hidden="true" /> Refresh
+                </button>
+              </div>
+              {activityError ? (
+                <p className="help">{activityError}</p>
+              ) : activity.length === 0 ? (
+                <p className="help">No account activity has been recorded yet.</p>
+              ) : (
+                <ul className="activity-list">
+                  {activity.slice(0, 8).map((entry, index) => (
+                    <li className="activity-row" key={`${entry.action}-${entry.created_at}-${index}`}>
+                      <span className="activity-dot" aria-hidden="true" />
+                      <span className="activity-copy">
+                        <strong>{actionLabel(entry.action)}</strong>
+                        <span>
+                          {formatWhen(entry.created_at)}
+                          {entry.ip_address ? ` · ${entry.ip_address}` : ''}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </section>
 
@@ -619,6 +1048,19 @@ export default function Settings() {
           </section>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmSignOutAll}
+        title="Sign out of every device?"
+        description="All sessions, including this one, will be revoked immediately. You will need your password to sign in again. Two-factor settings are unchanged."
+        confirmLabel="Sign out everywhere"
+        cancelLabel="Stay signed in"
+        busy={activityBusy}
+        onConfirm={signOutEverywhere}
+        onCancel={() => {
+          if (!activityBusy) setConfirmSignOutAll(false);
+        }}
+      />
 
       <ConfirmDialog
         open={confirmDelete}

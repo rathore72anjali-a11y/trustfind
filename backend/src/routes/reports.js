@@ -14,13 +14,41 @@ const storage = require('../services/storage');
 const { audit } = require('../services/audit');
 const { setReportStatus } = require('../services/status');
 const { refreshMatchesFor } = require('../services/matching');
+const { notify } = require('../services/notifications');
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 6 }
+  limits: { fileSize: 8 * 1024 * 1024, files: 6, fields: 25, parts: 40 }
 });
 
 const router = express.Router();
+
+/**
+ * People watching reports of the same category learn about a new opposite-type
+ * listing. Capped so a popular category cannot fan out without bound.
+ */
+async function notifyWatchers(category, type, reporterId, publicId, title) {
+  const watchers = await query(
+    `SELECT DISTINCT w.user_id
+     FROM watchlists w JOIN reports r ON r.id = w.report_id
+     WHERE r.category = ? AND r.report_type <> ?
+       AND r.status NOT IN ('recovered', 'closed')
+       AND w.user_id <> ?
+     LIMIT 50`,
+    [category, type, reporterId]
+  );
+  await Promise.allSettled(
+    watchers.map((w) =>
+      notify(w.user_id, {
+        title: 'A watched category has a new report',
+        body: `“${title}” was just reported as ${type}. Open it to see whether it matches what you are watching.`,
+        type: 'match',
+        link: `/items/${publicId}`,
+        email: true
+      })
+    )
+  );
+}
 
 function canSeePrivate(req, report) {
   if (!req.user) return false;
@@ -201,7 +229,15 @@ router.get('/:publicId', optionalAuth, async (req, res, next) => {
       `SELECT from_status, to_status, note, created_at FROM status_history WHERE report_id = ? ORDER BY id`,
       [rows[0].id]
     );
-    res.json({ item: serialize(req, withImages), history });
+    let isWatched = false;
+    if (req.user) {
+      const watch = await query('SELECT 1 FROM watchlists WHERE user_id = ? AND report_id = ?', [
+        req.user.id,
+        rows[0].id
+      ]);
+      isWatched = Boolean(watch[0]);
+    }
+    res.json({ item: { ...serialize(req, withImages), isWatched }, history });
   } catch (err) {
     next(err);
   }
@@ -242,7 +278,7 @@ router.post('/', requireAuth, upload.array('photos', 6), async (req, res, next) 
     const reportId = result.insertId;
     let primary = true;
     for (const file of files) {
-      const key = storage.objectKey(`reports/${publicId}`, file.originalname);
+      const key = storage.objectKey(`reports/${publicId}`, file.originalname, file.mimetype);
       await storage.putObject(key, file.buffer, file.mimetype);
       await query(
         `INSERT INTO item_images (report_id, storage_key, original_name, mime_type, byte_size, is_primary)
@@ -252,8 +288,19 @@ router.post('/', requireAuth, upload.array('photos', 6), async (req, res, next) 
       primary = false;
     }
     await setReportStatus(reportId, 'reported', req.user.id, 'Report created', { initial: true });
-    await audit(req, 'report.create', 'report', publicId, { type });
+    await audit(req, 'report.create', 'report', publicId, {
+      type,
+      images: files.map((f) => ({
+        bytes: f.size,
+        mime: f.mimetype,
+        width: f.width || null,
+        height: f.height || null
+      }))
+    });
     refreshMatchesFor(reportId).catch((err) => console.warn('match refresh failed', err.message));
+    notifyWatchers(payload.category, type, req.user.id, publicId, payload.title).catch((err) =>
+      console.warn('watchlist notify failed', err.message)
+    );
     res.status(201).json({ id: publicId, message: 'Report saved. Matching will run in the background.' });
   } catch (err) {
     next(err);

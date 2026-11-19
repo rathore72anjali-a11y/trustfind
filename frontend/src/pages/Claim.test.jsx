@@ -11,6 +11,7 @@ const questions = [
 ];
 
 vi.mock('../api', () => ({
+  initToken: async () => {},
   getToken: () => null,
   setToken: () => {},
   api: vi.fn(async (path) => {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import { useI18n } from '../i18n';
 import { useToast } from '../components/Toast';
 import Logo from '../components/Logo';
 import { Field } from '../components/ui';
@@ -113,14 +114,17 @@ function FormError({ children }) {
 }
 
 export function Login() {
-  const { login } = useAuth();
+  const { login, verifyTwoFactor } = useAuth();
   const { push } = useToast();
+  const { t, lang, changeLanguage } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [challenge, setChallenge] = useState(null);
+  const [code, setCode] = useState('');
 
   useEffect(() => {
     document.body.classList.add('login-body');
@@ -139,9 +143,52 @@ export function Login() {
     setError('');
     setLoading(true);
     try {
-      const user = await login(form.email.trim(), form.password);
+      const result = await login(form.email.trim(), form.password);
+      if (result.twoFactorRequired) {
+        setChallenge(result);
+        setCode('');
+        push(`A 6-digit code was sent to ${result.sentTo}.`, 'info');
+        return;
+      }
+      push(`Signed in as ${result.fullName || result.email}.`, 'success');
+      navigate(location.state?.from || '/dashboard', { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function onVerify(event) {
+    event.preventDefault();
+    setError('');
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError('Enter the 6-digit code from your email.');
+      document.getElementById('login-otp')?.focus();
+      return;
+    }
+    setLoading(true);
+    try {
+      const user = await verifyTwoFactor(challenge.challengeToken, code.trim());
       push(`Signed in as ${user.fullName || user.email}.`, 'success');
       navigate(location.state?.from || '/dashboard', { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resendCode() {
+    setError('');
+    setLoading(true);
+    try {
+      const result = await login(form.email.trim(), form.password);
+      if (result.twoFactorRequired) {
+        setChallenge(result);
+        setCode('');
+        push(t('login.codeSent'), 'success');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -218,78 +265,136 @@ export function Login() {
           <div className="login-card">
             <div className="login-card-top">
               <Logo to="/" light />
-              <Link to="/" className="login-card-home">
-                <ArrowLeft size={14} aria-hidden="true" />
-                Home
-              </Link>
+              <div className="login-card-top-actions">
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => changeLanguage(lang === 'en' ? 'hi' : 'en')}
+                >
+                  {lang === 'en' ? 'हिंदी' : 'English'}
+                </button>
+                <Link to="/" className="login-card-home">
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  Home
+                </Link>
+              </div>
             </div>
 
             <div className="login-card-heading">
               <span className="login-kicker">
                 <LockKeyhole size={13} aria-hidden="true" />
-                Secure sign-in
+                {t('login.secure')}
               </span>
-              <h1 id="login-title">Welcome back</h1>
-              <p>Sign in to manage reports, review matches, and follow your claims.</p>
+              <h1 id="login-title">{challenge ? t('login.otpTitle') : t('login.title')}</h1>
+              <p>{challenge ? t('login.otpHint', { sentTo: challenge.sentTo }) : t('login.subtitle')}</p>
             </div>
 
             {error && <FormError>{error}</FormError>}
 
-            <form id="login-form" className="auth-form login-form" onSubmit={onSubmit} noValidate>
-              <Field label="Email address" htmlFor="login-email" error={errors.email}>
-                <input
-                  id="login-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  inputMode="email"
-                  value={form.email}
-                  onChange={(event) => setForm({ ...form, email: event.target.value })}
-                  aria-invalid={Boolean(errors.email)}
-                  aria-describedby={errors.email ? 'login-email-error' : undefined}
-                  required
-                />
-              </Field>
-              <PasswordInput
-                id="login-password"
-                name="password"
-                label="Password"
-                autoComplete="current-password"
-                value={form.password}
-                onChange={(event) => setForm({ ...form, password: event.target.value })}
-                error={errors.password}
-              />
-
-              <div className="login-form-row">
-                <span>
-                  <ShieldCheck size={14} aria-hidden="true" />
-                  Your details stay private
-                </span>
-                <Link to="/forgot-password">Forgot password?</Link>
-              </div>
-
-              <button className="btn login-submit block" disabled={loading}>
-                {loading ? (
-                  'Signing in…'
-                ) : (
-                  <>
-                    Sign in
-                    <ArrowRight size={17} aria-hidden="true" />
-                  </>
+            {challenge ? (
+              <form id="login-form" className="auth-form login-form" onSubmit={onVerify} noValidate>
+                {challenge.devCode && (
+                  <p className="banner ok" role="status">
+                    {t('login.devCode', { code: challenge.devCode })}
+                  </p>
                 )}
-              </button>
+                <Field label={t('login.otpCode')} htmlFor="login-otp">
+                  <input
+                    id="login-otp"
+                    className="code-input"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="000000"
+                    autoFocus
+                  />
+                </Field>
+                <button className="btn login-submit block" disabled={loading}>
+                  {loading ? (
+                    t('login.verifying')
+                  ) : (
+                    <>
+                      {t('login.verify')}
+                      <ArrowRight size={17} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+                <div className="login-form-row">
+                  <button type="button" className="link-btn" onClick={resendCode} disabled={loading}>
+                    {t('login.resend')}
+                  </button>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setChallenge(null);
+                      setCode('');
+                      setError('');
+                    }}
+                  >
+                    {t('login.useAnother')}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form id="login-form" className="auth-form login-form" onSubmit={onSubmit} noValidate>
+                <Field label={t('login.email')} htmlFor="login-email" error={errors.email}>
+                  <input
+                    id="login-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    value={form.email}
+                    onChange={(event) => setForm({ ...form, email: event.target.value })}
+                    aria-invalid={Boolean(errors.email)}
+                    aria-describedby={errors.email ? 'login-email-error' : undefined}
+                    required
+                  />
+                </Field>
+                <PasswordInput
+                  id="login-password"
+                  name="password"
+                  label={t('login.password')}
+                  autoComplete="current-password"
+                  value={form.password}
+                  onChange={(event) => setForm({ ...form, password: event.target.value })}
+                  error={errors.password}
+                />
 
-              <p className="auth-note">
-                <ShieldCheck size={15} aria-hidden="true" />
-                <span>
-                  TrustFind will never ask for your password by email, phone, or chat. Report
-                  suspicious requests through <Link to="/help">Help &amp; contact</Link>.
-                </span>
-              </p>
-            </form>
+                <div className="login-form-row">
+                  <span>
+                    <ShieldCheck size={14} aria-hidden="true" />
+                    {t('login.private')}
+                  </span>
+                  <Link to="/forgot-password">{t('login.forgot')}</Link>
+                </div>
+
+                <button className="btn login-submit block" disabled={loading}>
+                  {loading ? (
+                    t('login.signing')
+                  ) : (
+                    <>
+                      {t('login.submit')}
+                      <ArrowRight size={17} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+
+                <p className="auth-note">
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  <span>
+                    TrustFind will never ask for your password by email, phone, or chat. Report
+                    suspicious requests through <Link to="/help">{t('nav.help')}</Link>.
+                  </span>
+                </p>
+              </form>
+            )}
 
             <p className="login-switch">
-              New to TrustFind? <Link to="/register">Create an account</Link>
+              {t('login.new')} <Link to="/register">{t('login.create')}</Link>
             </p>
           </div>
         </section>
@@ -315,6 +420,7 @@ export function Register() {
   const [loading, setLoading] = useState(false);
 
   const hasMinLength = form.password.length >= 8;
+  const hasLetterAndNumber = /[a-z]/i.test(form.password) && /\d/.test(form.password);
   const passwordsMatch = form.confirm.length > 0 && form.confirm === form.password;
 
   async function onSubmit(event) {
@@ -330,6 +436,7 @@ export function Register() {
       }
     }
     if (!hasMinLength) next.password = 'Use at least 8 characters.';
+    else if (!hasLetterAndNumber) next.password = 'Include at least one letter and one number.';
     if (!passwordsMatch) next.confirm = 'Passwords do not match.';
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -426,6 +533,14 @@ export function Register() {
               <Circle size={13} aria-hidden="true" />
             )}
             At least 8 characters
+          </li>
+          <li className={hasLetterAndNumber ? 'met' : ''}>
+            {hasLetterAndNumber ? (
+              <CheckCircle2 size={13} aria-hidden="true" />
+            ) : (
+              <Circle size={13} aria-hidden="true" />
+            )}
+            At least one letter and one number
           </li>
           <li className={passwordsMatch ? 'met' : ''}>
             {passwordsMatch ? (
@@ -570,12 +685,14 @@ export function Reset() {
   const [loading, setLoading] = useState(false);
 
   const hasMinLength = form.password.length >= 8;
+  const hasLetterAndNumber = /[a-z]/i.test(form.password) && /\d/.test(form.password);
   const passwordsMatch = form.confirm.length > 0 && form.confirm === form.password;
 
   async function onSubmit(event) {
     event.preventDefault();
     const next = {};
     if (!hasMinLength) next.password = 'Use at least 8 characters.';
+    else if (!hasLetterAndNumber) next.password = 'Include at least one letter and one number.';
     if (!passwordsMatch) next.confirm = 'Passwords do not match.';
     setErrors(next);
     if (Object.keys(next).length) return;

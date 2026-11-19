@@ -1,5 +1,8 @@
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_SIDE = 10000;
+const MAX_IMAGE_PIXELS = 40 * 1000 * 1000;
+const MIN_IMAGE_SIDE = 16;
 const CATEGORIES = [
   'electronics',
   'wallet',
@@ -39,9 +42,40 @@ function requireFields(body, fields) {
   }
 }
 
+// A short list of the passwords attackers try first. Full breach corpora do not
+// belong in source, but rejecting the obvious ones stops the cheapest attacks.
+const COMMON_PASSWORDS = new Set([
+  'password', 'password1', 'password12', 'password123', 'passw0rd', 'p@ssw0rd',
+  '12345678', '123456789', '1234567890', 'qwerty12', 'qwerty123', 'qwertyuiop',
+  'iloveyou', 'admin123', 'welcome1', 'welcome123', 'letmein1', 'letmein123',
+  'monkey123', 'dragon123', 'football1', 'baseball1', 'sunshine1', 'princess1',
+  'abc12345', 'abcd1234', 'trustfind', 'trustfind1', 'trustfind123'
+]);
+
 function validatePassword(password) {
   if (!password || password.length < 8) {
     const err = new Error('Password must be at least 8 characters.');
+    err.status = 400;
+    throw err;
+  }
+  if (password.length > 128) {
+    const err = new Error('Password must be 128 characters or fewer.');
+    err.status = 400;
+    throw err;
+  }
+  const lower = password.toLowerCase();
+  if (COMMON_PASSWORDS.has(lower)) {
+    const err = new Error('That password is too common. Choose something less predictable.');
+    err.status = 400;
+    throw err;
+  }
+  if (/^(.)\1+$/.test(password)) {
+    const err = new Error('Password cannot repeat the same character.');
+    err.status = 400;
+    throw err;
+  }
+  if (!/[a-z]/i.test(password) || !/\d/.test(password)) {
+    const err = new Error('Password must include at least one letter and one number.');
     err.status = 400;
     throw err;
   }
@@ -77,6 +111,70 @@ function sniffImageType(buffer) {
   return null;
 }
 
+/**
+ * Read intrinsic dimensions from the image header. Nothing is decoded, so this
+ * is cheap; it exists to reject 1x1 payloads and enormous canvases before they
+ * are stored and served to other users.
+ */
+function imageDimensions(buffer, type) {
+  try {
+    if (type === 'image/png') {
+      if (buffer.length < 24) return null;
+      return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+    }
+    if (type === 'image/gif') {
+      if (buffer.length < 10) return null;
+      return { width: buffer.readUInt16LE(6), height: buffer.readUInt16LE(8) };
+    }
+    if (type === 'image/jpeg') {
+      let offset = 2;
+      while (offset + 9 < buffer.length) {
+        if (buffer[offset] !== 0xff) {
+          offset += 1;
+          continue;
+        }
+        const marker = buffer[offset + 1];
+        // Standalone markers carry no length field.
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+          offset += 2;
+          continue;
+        }
+        const length = buffer.readUInt16BE(offset + 2);
+        if (length < 2) return null;
+        const isStartOfFrame =
+          marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+        if (isStartOfFrame) {
+          return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+        }
+        offset += 2 + length;
+      }
+      return null;
+    }
+    if (type === 'image/webp' && buffer.length >= 30) {
+      const chunk = buffer.toString('ascii', 12, 16);
+      if (chunk === 'VP8X') {
+        return {
+          width: 1 + buffer.readUIntLE(24, 3),
+          height: 1 + buffer.readUIntLE(27, 3)
+        };
+      }
+      if (chunk === 'VP8 ') {
+        return {
+          width: buffer.readUInt16LE(26) & 0x3fff,
+          height: buffer.readUInt16LE(28) & 0x3fff
+        };
+      }
+      if (chunk === 'VP8L') {
+        const bits = buffer.readUInt32LE(21);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function validateImageFile(file) {
   if (!file) return;
   if (!ALLOWED_IMAGE_TYPES.has(file.mimetype)) {
@@ -98,6 +196,25 @@ function validateImageFile(file) {
     }
     // Trust the sniffed type from here on, not the client's claim.
     file.mimetype = actual;
+    const size = imageDimensions(file.buffer, actual);
+    if (!size) {
+      const err = new Error('The image could not be read. Try saving it again as JPEG or PNG.');
+      err.status = 400;
+      throw err;
+    }
+    if (
+      size.width < MIN_IMAGE_SIDE ||
+      size.height < MIN_IMAGE_SIDE ||
+      size.width > MAX_IMAGE_SIDE ||
+      size.height > MAX_IMAGE_SIDE ||
+      size.width * size.height > MAX_IMAGE_PIXELS
+    ) {
+      const err = new Error('Image dimensions are not supported (16px–10000px per side, max 40 MP).');
+      err.status = 400;
+      throw err;
+    }
+    file.width = size.width;
+    file.height = size.height;
   }
 }
 
@@ -217,11 +334,14 @@ module.exports = {
   CATEGORIES,
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_BYTES,
+  MAX_IMAGE_SIDE,
+  MAX_IMAGE_PIXELS,
   VERIFICATION_QUESTIONS,
   isEmail,
   requireFields,
   validatePassword,
   sniffImageType,
+  imageDimensions,
   validateImageFile,
   maskName,
   normaliseAnswers,

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
+  Bookmark,
+  BookmarkCheck,
   CalendarDays,
   CheckCircle2,
   CircleAlert,
@@ -147,6 +149,20 @@ export default function ItemDetails() {
   const reporter = item.reporterNameFull || item.reporterName || 'Community member';
   const canClaim = user && !isParty && !resolved;
 
+  async function toggleWatch() {
+    const next = !item.isWatched;
+    await run(
+      () =>
+        api(`/watchlist/${item.id}`, {
+          method: next ? 'POST' : 'DELETE',
+          body: next ? {} : undefined
+        }),
+      next
+        ? 'Added to your watchlist. New same-category reports will notify you.'
+        : 'Removed from your watchlist.'
+    );
+  }
+
   async function submitContact(event) {
     event.preventDefault();
     const body = new FormData(event.target).get('body');
@@ -228,6 +244,22 @@ export default function ItemDetails() {
           </div>
         </div>
         <div className="page-header-actions">
+          {user && !isParty && (
+            <button
+              type="button"
+              className={item.isWatched ? 'btn' : 'btn ghost'}
+              onClick={toggleWatch}
+              disabled={busy}
+              aria-pressed={Boolean(item.isWatched)}
+            >
+              {item.isWatched ? (
+                <BookmarkCheck size={16} aria-hidden="true" />
+              ) : (
+                <Bookmark size={16} aria-hidden="true" />
+              )}
+              {item.isWatched ? 'Watching' : 'Watch'}
+            </button>
+          )}
           {canClaim && (
             <>
               <Link className="btn" to={`/claim/${item.id}`}>
