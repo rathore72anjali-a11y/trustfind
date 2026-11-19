@@ -1,0 +1,15 @@
+{
+  "appId": "com.trustfind.app",
+  "appName": "TrustFind",
+  "webDir": "dist",
+  "backgroundColor": "#0a1f38",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0a1f38"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}
